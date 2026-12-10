@@ -26,6 +26,10 @@ const role = () => S.me?.role;
 const isManager = () => role() === "manager" || role() === "admin";
 const isAdmin = () => role() === "admin";
 const canDash = () => isAdmin() || !!S.me?.dash;
+// Computers get the office layout: no Scan tab, and Load is a read-only board.
+const deskMQ = window.matchMedia("(min-width: 900px)");
+const isDesk = () => deskMQ.matches;
+const homeTab = () => (isDesk() ? (canDash() ? "dash" : "jobs") : "scan");
 const unit = m => m.unit || "pcs";
 const state = m => (m.qty <= 0 ? "out" : m.min > 0 && m.qty <= m.min ? "low" : "ok");
 const mapScan = r => ({ reqId: r.req_id, other: r.other_location, loc: r.location_name, id: r.id, ts: Date.parse(r.ts), user: r.user_name, userId: r.user_id, code: r.code, name: r.name, unit: r.unit, type: r.type, delta: r.delta, after: r.after_qty, job: r.job, note: r.note });
@@ -203,8 +207,9 @@ async function enter() {
   if (!S.cur && !isAdmin()) return pendingScreen("noloc");
   gate("");
   if (!enter.live) { subscribe(); enter.live = true; }
-  showTab(canDash() && window.matchMedia("(min-width: 900px)").matches ? "dash" : "scan");
+  showTab(homeTab());
 }
+deskMQ.addEventListener("change", () => { if (S.me && $("#gate").hidden) { if (isDesk() && tab === "scan") showTab(homeTab()); else refresh(); } });
 
 // ---------- navigation ----------
 let tab = "scan", mode = "out", histFilter = "all", histQ = "", stockQ = "", lowOnly = false, openCount = null;

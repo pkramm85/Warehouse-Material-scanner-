@@ -264,3 +264,7 @@ label select { margin-top:6px; }
   #v-dash, #v-jobs, #v-stock, #v-history, #v-team, #v-counts, #v-load { max-width:1080px; }
   #v-scan, #v-load > :not(.slipgrid):not(h2):not(.sub):not(#loadReady) { max-width:640px; }
 }
+
+.lt { width:100%; border-collapse:collapse; font-size:15px; } .lt th { text-align:left; color:var(--mute); font:500 13px Inter,sans-serif; padding:12px 8px 8px; } .lt td { padding:12px 8px; border-top:1px solid var(--line); vertical-align:top; }
+@media (min-width: 900px) { .tabs [data-t=scan] { display:none; } }
+@media (min-width: 900px) { #v-load.board > * { max-width:none !important; } }
