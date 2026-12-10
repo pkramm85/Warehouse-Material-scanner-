@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Material Scanner">
+<title>Material Scanner | Carr &amp; Duff</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="envBanner" hidden>TEST DATABASE &middot; not the live app</div>
+
+<header class="top">
+  <img class="logo" src="assets/carr-duff-logo.png" alt="Carr &amp; Duff">
+  <button class="me" data-act="editMe" aria-label="Your profile"><span class="av" id="av">?</span><span id="meName"></span></button>
+</header>
+<div id="locBar"></div>
+
+<main>
+  <h1 class="app">Material Scanner</h1>
+
+  <!-- DASHBOARD -->
+  <section id="v-dash" class="view"></section>
+  <!-- LOAD -->
+  <section id="v-load" class="view"></section>
+
+  <!-- SCAN -->
+  <section id="v-scan" class="view active">
+    <div class="seg" id="mode">
+      <button data-act="mode" data-m="in">
+        <svg viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg>Check in</button>
+      <button data-act="mode" data-m="out" class="on">
+        <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>Check out</button>
+    </div>
+
+    <div class="cam" id="cam">
+      <video id="video" playsinline muted></video>
+      <div class="frame"><i></i><i></i><i></i><i></i></div>
+      <div class="camInner">
+        <svg viewBox="0 0 24 24" class="big"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
+        <p id="camMsg">Point the camera at a barcode or QR code</p>
+        <button class="btn dark" data-act="startCam">Start camera</button>
+      </div>
+      <button class="stop" data-act="stopCam">Stop</button>
+    </div>
+
+    <form id="codeForm" class="find">
+      <input id="code" placeholder="Or type the code" autocomplete="off" autocapitalize="characters" enterkeyhint="search">
+      <button class="btn light">Find</button>
+    </form>
+
+    <div id="scanPanel"></div>
+
+    <h2>Low stock</h2>
+    <p class="sub">Materials at or below their minimum.</p>
+    <div id="lowList" class="list"></div>
+
+    <h2>Recent scans</h2>
+    <div id="recent" class="list"></div>
+  </section>
+
+  <!-- STOCK -->
+  <section id="v-stock" class="view"></section>
+  <!-- HISTORY -->
+  <section id="v-history" class="view"></section>
+  <!-- COUNTS -->
+  <section id="v-counts" class="view"></section>
+  <!-- TEAM -->
+  <section id="v-jobs" class="view"></section>
+  <section id="v-team" class="view"></section>
+
+  <!-- HELP -->
+  <section id="v-help" class="view">
+    <h2 class="first">Help</h2>
+    <p class="sub">How to use Material Scanner.</p>
+    <div class="card help">
+      <h3>Scan material in or out</h3>
+      <ol>
+        <li>On <b>Scan</b>, pick <b>Check in</b> (arriving) or <b>Check out</b> (leaving).</li>
+        <li>Press <b>Start camera</b> and point it at the barcode. If it won't read, type the code and press <b>Find</b>.</li>
+        <li>Set the quantity, add the job or reason, then press the big button.</li>
+        <li>A banner shows the new stock level. Press <b>Undo</b> if you slipped.</li>
+      </ol>
+      <h3>Made a mistake?</h3>
+      <p>You can undo your own scan for 15 minutes from the banner or from History. After that, ask an admin.</p>
+      <h3>Code not found</h3>
+      <p>The material isn't in the list yet. Managers can add it on the spot. Everyone else should ask a manager.</p>
+      <h3>Locations</h3>
+      <p>The bar under the logo shows where you are. Tap it to switch location (only if you have more than one). Stock, history, counts and low-stock minimums are kept separately for each location. To move material between locations, open it and tap <b>Transfer</b>. Admins add locations and choose who can work where on the <b>Team</b> tab.</p>
+      <h3>Jobs</h3>
+      <p>On <b>Jobs</b>, tap <b>Stage a slip</b>, type the job number (like C-230545), add the foreman, site address, needed-by time and number of boxes, add every material, and send it. Saved job numbers fill in the foreman and address for you. The material comes out of stock at once and a pack slip (PS-000123) is created. A <b>different manager</b> approves it and picks the truck, then prints the box labels and pack slip. On <b>Load</b>, scan each box label onto the truck. When every box is scanned, the slip is Loaded and goes to Samsara. A rejected slip keeps its material held until an Admin reviews it. Only a cancel, signed off by a second manager, puts material back in stock. To roll material back from a job, tap <b>Return from job</b>.</p>
+      <h3>Cycle counts</h3>
+      <p>Counts tab: open a count, enter what's on the shelf (expected numbers stay hidden), send for approval. A manager approves differences.</p>
+      <h3>Roles</h3>
+      <p><b>Warehouse</b>: scan in and out, see stock and history, count. <b>Manager</b>: also add and edit materials, correct counts, approve counts, import and export. <b>Admin</b>: also manages people on the <b>Team</b> tab: add someone ahead of time (they sign up with that email and get their role and locations right away), change roles and locations, switch accounts off, or remove them.</p>
+    </div>
+  </section>
+</main>
+
+<div id="gate" hidden></div>
+<div id="printArea" aria-hidden="true"></div>
+<div id="toast" hidden></div>
+<dialog id="modal"></dialog>
+<datalist id="jobs"></datalist>
+
+<nav class="tabs">
+  <button data-act="tab" data-t="dash" hidden><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Dashboard</button>
+  <button data-act="tab" data-t="scan" class="on"><svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>Scan</button>
+  <button data-act="tab" data-t="stock"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg>Stock</button>
+  <button data-act="tab" data-t="jobs"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg>Jobs</button>
+  <button data-act="tab" data-t="load"><svg viewBox="0 0 24 24"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 19.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></svg>Load</button>
+  <button data-act="tab" data-t="history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
+  <button data-act="tab" data-t="counts"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h6"/></svg>Counts</button>
+  <button data-act="tab" data-t="team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 2 4 4"/></svg>Team</button>
+  <button data-act="tab" data-t="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></svg>Help</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="code128.js"></script>
+<script src="app.js"></script>
+<script src="slips.js"></script>
+</body>
+</html>
