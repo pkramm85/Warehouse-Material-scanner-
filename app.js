@@ -19,11 +19,13 @@ const ICON = {
 };
 
 // ---------- state + backend ----------
-const S = { me: null, locs: [], allLocs: [], dest: [], cur: null, materials: {}, scans: [], counts: [], team: [], invites: [], uloc: {}, detail: null };
+const S = { me: null, locs: [], allLocs: [], dest: [], cur: null, materials: {}, scans: [], counts: [], team: [], invites: [], uloc: {}, detail: null,
+  slips: [], boxes: {}, trucks: [], foremen: [], jobSites: {}, timers: { remind: 30, escalate: 60 }, waiting: [] };
 let sb = null;
 const role = () => S.me?.role;
 const isManager = () => role() === "manager" || role() === "admin";
 const isAdmin = () => role() === "admin";
+const canDash = () => isAdmin() || !!S.me?.dash;
 const unit = m => m.unit || "pcs";
 const state = m => (m.qty <= 0 ? "out" : m.min > 0 && m.qty <= m.min ? "low" : "ok");
 const mapScan = r => ({ reqId: r.req_id, other: r.other_location, loc: r.location_name, id: r.id, ts: Date.parse(r.ts), user: r.user_name, userId: r.user_id, code: r.code, name: r.name, unit: r.unit, type: r.type, delta: r.delta, after: r.after_qty, job: r.job, note: r.note });
@@ -56,6 +58,7 @@ async function loadAll() {
     S.scans = sc.map(mapScan);
     S.counts = c.map(r => ({ id: r.id, ts: Date.parse(r.created_at), by: r.by_name, status: r.status }));
   }
+  await loadSlips();
   if (isAdmin()) {
     S.team = await ok(sb.from("profiles").select("*").order("created_at"));
     S.invites = await ok(sb.from("invites").select("*").order("created_at"));
@@ -69,7 +72,7 @@ function liveReload() {
 }
 function subscribe() {
   const ch = sb.channel("live");
-  ["materials", "stock", "scans", "counts", "locations", "user_locations", "profiles", "invites"].forEach(t => ch.on("postgres_changes", { event: "*", schema: "public", table: t }, liveReload));
+  ["materials", "stock", "scans", "counts", "locations", "user_locations", "profiles", "invites", "pack_slips", "slip_boxes", "trucks", "job_sites", "foremen", "settings"].forEach(t => ch.on("postgres_changes", { event: "*", schema: "public", table: t }, liveReload));
   ch.subscribe();
 }
 const curName = () => S.locs.find(l => l.id === S.cur)?.name || "";
@@ -194,19 +197,20 @@ async function enter() {
   if (!user) return authScreen("in");
   const { data: p, error } = await sb.from("profiles").select("*").eq("id", user.id).single();
   if (error || !p) { authScreen("in", "Couldn't load your account. Try signing in again."); return; }
-  S.me = { id: p.id, name: p.name, email: p.email, role: p.active ? p.role : "pending", off: !p.active };
+  S.me = { id: p.id, name: p.name, email: p.email, role: p.active ? p.role : "pending", off: !p.active, dash: !!p.can_dashboard };
   if (S.me.role === "pending") return pendingScreen(S.me.off ? "off" : "pending");
   try { await loadAll(); } catch (e) { return authScreen("in", friendly(e)); }
   if (!S.cur && !isAdmin()) return pendingScreen("noloc");
   gate("");
   if (!enter.live) { subscribe(); enter.live = true; }
-  showTab("scan");
+  showTab(canDash() && window.matchMedia("(min-width: 900px)").matches ? "dash" : "scan");
 }
 
 // ---------- navigation ----------
 let tab = "scan", mode = "out", histFilter = "all", histQ = "", stockQ = "", lowOnly = false, openCount = null;
 function showTab(t) {
   if (t !== "scan") stopCam();
+  if (t !== "load") loadCamWanted = false;
   tab = t;
   $$(".view").forEach(v => v.classList.toggle("active", v.id === "v-" + t));
   $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
@@ -219,10 +223,12 @@ function refresh(opts = {}) {
   lb.innerHTML = here ? `<button ${S.locs.length > 1 ? 'data-act="pickLoc"' : ""} class="loc"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span>${esc(here.name)}</span>${S.locs.length > 1 ? "<small>Change</small>" : ""}</button>` : "";
   $("#av").textContent = (S.me.name || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
   $("#meName").textContent = S.me.name;
-  $("#jobs").innerHTML = [...new Set(S.scans.map(s => s.job).filter(Boolean))].slice(0, 30).map(j => `<option value="${esc(j)}">`).join("");
+  $("#jobs").innerHTML = [...new Set([...Object.keys(S.jobSites), ...S.scans.map(s => s.job).filter(Boolean)])].slice(0, 60).map(j => `<option value="${esc(j)}">`).join("");
   if (opts.quiet && tab === "counts" && openCount && S.detail?.status === "open") return; // don't wipe numbers being typed
-  if (opts.quiet && document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && ["stock", "history", "team", "jobs"].includes(tab)) return;
-  ({ scan: renderScan, jobs: renderJobs, stock: renderStock, history: renderHistory, counts: renderCounts, team: renderTeam, help() {} })[tab]();
+  if (opts.quiet && document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && ["stock", "history", "team", "jobs", "load"].includes(tab)) return;
+  $$(".tabs [data-t=dash]").forEach(b => (b.hidden = !canDash()));
+  if (tab === "dash" && !canDash()) { tab = "scan"; }
+  ({ scan: renderScan, dash: renderDash, load: renderLoad, jobs: renderJobs, stock: renderStock, history: renderHistory, counts: renderCounts, team: renderTeam, help() {} })[tab]();
 }
 
 // ---------- SCAN ----------
@@ -456,23 +462,20 @@ function labelsModal(prefill) {
 
 // ---------- JOBS (requisitions) ----------
 let jobQ = "", draft = null;
-function renderJobs() {
-  const q = jobQ.toLowerCase(), by = {};
-  S.scans.filter(s => s.reqId).forEach(s => { (by[s.reqId] ||= { id: s.reqId, ts: s.ts, user: s.user, job: s.job, kind: s.delta < 0 ? "issue" : "return", note: s.note, lines: [] }).lines.push(s); });
-  const reqs = Object.values(by).filter(r => !q || (r.job || "").toLowerCase().includes(q)).sort((a, b) => b.ts - a.ts).slice(0, 40);
-  $("#v-jobs").innerHTML = `<h2 class="first">Jobs</h2><p class="sub">Take several materials out to a job in one request, or roll them back into stock.</p>
-    <div class="row"><button class="btn dark grow" data-act="rqNew" data-k="issue">Issue to job</button><button class="btn light grow" data-act="rqNew" data-k="return">Return from job</button></div>
-    <input id="jobQ" style="margin-top:12px" placeholder="Search job number" value="${esc(jobQ)}">
-    ${reqs.length ? reqs.map(r => `<div class="card"><div class="top2"><div><h3>${esc(r.job)}</h3><div class="meta">${esc(r.user)} &middot; ${when(r.ts)}</div></div><span class="badge ${r.kind === "issue" ? "wait" : ""}">${r.kind === "issue" ? "Issued" : "Returned"}</span></div>
-      <div style="margin-top:8px">${r.lines.map(l => `<div class="meta" style="color:var(--ink)">${esc(l.name)} <b>${Math.abs(l.delta)} ${esc(l.unit)}</b></div>`).join("")}</div>
-      ${r.note ? `<div class="meta" style="margin-top:6px">${esc(r.note)}</div>` : ""}
-      <button class="link" data-act="jobNet" data-job="${esc(r.job)}">What's out on this job</button></div>`).join("")
-      : `<div class="empty"><b>No job requests yet</b>Use Issue to job to take material out against a job number like C-230545.</div>`}`;
-  $("#jobQ").oninput = e => { jobQ = e.target.value; const p = e.target.selectionStart; renderJobs(); const i = $("#jobQ"); i.focus(); i.setSelectionRange(p, p); };
+const pad2 = n => String(n).padStart(2, "0");
+function toLocalInput(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+function defaultNeeded() { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(7, 0, 0, 0); return toLocalInput(d); }
+// Saved job details: typing a job number fills in the last foreman, address and notes used for it.
+function rqJobFill() {
+  const site = S.jobSites[norm($("#rqJob").value)];
+  if (!site) return;
+  const set = (id, v) => { const el = $(id); if (el && v != null && !el.value.trim()) el.value = v; };
+  set("#rq_foreman", site.foreman); set("#rq_address", site.address); set("#rq_siteNotes", site.notes);
 }
 function rqSync() {
   if (!draft) return;
   draft.job = $("#rqJob")?.value ?? draft.job; draft.note = $("#rqNote")?.value ?? draft.note;
+  if (draft.kind === "issue") for (const k of ["foreman", "address", "siteNotes", "needed", "boxes"]) { const el = $("#rq_" + k); if (el) draft[k] = el.value; }
   draft.lines = $$("input[data-rq]").map(i => ({ code: i.dataset.rq, qty: Math.max(0, parseInt(i.value, 10) || 0) }));
 }
 function rqFind(txt) {
@@ -486,7 +489,12 @@ function reqModal() {
   const f = modal(`<h3>${issue ? "Issue material to a job" : "Return material from a job"}</h3>
     <p class="meta">${esc(curName())} &middot; ${issue ? "Everything below comes out of stock in one step." : "Everything below goes back into stock."}</p>
     <label>Job number<input name="job" id="rqJob" list="jobs" value="${esc(d.job)}" placeholder="e.g. C-230545" autocapitalize="characters" autocomplete="off" required></label>
-    ${issue ? "" : `<button type="button" class="btn light sm" style="margin-top:8px" data-act="rqLoad">Load what's out on this job</button>`}
+    ${issue ? `<div id="rqSiteBox"><label>Foreman<input id="rq_foreman" list="foremenList" value="${esc(d.foreman || "")}" autocomplete="off" required></label>
+      <label>Site address<input id="rq_address" value="${esc(d.address || "")}" autocomplete="off" required></label>
+      <label>Site notes (optional)<input id="rq_siteNotes" value="${esc(d.siteNotes || "")}" autocomplete="off"></label>
+      <div class="row"><label class="grow" style="min-width:0">Needed by<input id="rq_needed" type="datetime-local" value="${esc(d.needed || defaultNeeded())}" required></label>
+      <label style="flex:0 0 96px">Boxes<input id="rq_boxes" type="number" inputmode="numeric" min="1" max="99" value="${esc(d.boxes || 1)}" required></label></div>
+      <datalist id="foremenList">${S.foremen.map(n => `<option value="${esc(n)}">`).join("")}</datalist></div>` : `<button type="button" class="btn light sm" style="margin-top:8px" data-act="rqLoad">Load what's out on this job</button>`}
     <label>Add material (scan or type a code or name)</label>
     <div class="row" style="margin-top:6px"><input id="rqCode" class="grow" list="matlist" autocomplete="off" placeholder="Type a code or name"><button type="button" class="btn light" data-act="rqCam">${d.cam ? "Stop camera" : "Scan"}</button></div>
     ${d.cam ? `<div class="cam live" id="rqCamBox" style="margin-top:10px;aspect-ratio:4/3"><video id="rqVideo" playsinline muted></video><div class="frame"><i></i><i></i><i></i><i></i></div></div><p class="meta" id="rqCamMsg" style="margin-top:6px">${esc(d.camMsg || "Point at a barcode. Each scan adds 1. Change Qty first to add more.")}</p>` : ""}
@@ -495,20 +503,32 @@ function reqModal() {
     <div class="pick" style="max-height:260px">${d.lines.length ? d.lines.map(l => { const m = S.materials[l.code]; return `<label style="justify-content:space-between"><span>${esc(m?.name || l.code)}<div class="meta">${esc(l.code)}${issue && m ? " &middot; " + m.qty + " here" : ""}</div></span><span style="display:flex;gap:8px;align-items:center"><input data-rq="${esc(l.code)}" type="number" inputmode="numeric" min="0" value="${l.qty}" style="width:76px;min-height:40px;height:40px"><button type="button" class="x" data-act="rqDel" data-code="${esc(l.code)}">&#10005;</button></span></label>`; }).join("") : '<div class="empty" style="margin:0">No materials added yet.</div>'}</div>
     <label>Note (optional)<input name="note" id="rqNote" value="${esc(d.note || "")}"></label>
     <div class="err"></div>
-    <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">${issue ? "Issue" : "Return"} ${n} item${n === 1 ? "" : "s"}</button></div>`,
+    <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">${issue ? "Stage slip:" : "Return"} ${n} item${n === 1 ? "" : "s"}</button></div>`,
     async () => {
       rqSync();
       const lines = draft.lines.filter(l => l.qty > 0);
       if (!draft.job.trim()) return mErr(f, "Enter a job number.");
       if (!lines.length) return mErr(f, "Add at least one material.");
       if (issue) { const over = lines.find(l => l.qty > (S.materials[l.code]?.qty ?? 0)); if (over) return mErr(f, `Only ${S.materials[over.code]?.qty ?? 0} ${unit(S.materials[over.code] || {})} of ${S.materials[over.code]?.name || over.code} on hand here.`); }
-      await rpc("requisition", { p_location: S.cur, p_job: draft.job.trim(), p_kind: draft.kind, p_lines: lines, p_note: (draft.note || "").trim() });
-      const jobNo = draft.job.trim().toUpperCase(); draft = null;
-      await loadAll(); closeModal(); toast(`${issue ? "Issued" : "Returned"} ${lines.length} item${lines.length === 1 ? "" : "s"} ${issue ? "to" : "from"} ${jobNo}.`); refresh();
+      const jobNo = draft.job.trim().toUpperCase();
+      if (issue) {
+        if (!(draft.foreman || "").trim()) return mErr(f, "Enter the foreman.");
+        if (!(draft.address || "").trim()) return mErr(f, "Enter the site address.");
+        if (!draft.needed) return mErr(f, "Enter the needed-by date and time.");
+        const boxes = parseInt(draft.boxes, 10);
+        if (!(boxes >= 1 && boxes <= 99)) return mErr(f, "Enter how many boxes (1 to 99).");
+        const r = await rpc("create_slip", { p_location: S.cur, p_job: draft.job.trim(), p_lines: lines, p_box_count: boxes, p_needed_by: new Date(draft.needed).toISOString(),
+          p_foreman: draft.foreman.trim(), p_address: draft.address.trim(), p_site_notes: (draft.siteNotes || "").trim(), p_note: (draft.note || "").trim() });
+        draft = null; await loadAll(); closeModal(); toast(`Staged ${r.slip_no} for ${jobNo}. A different manager approves it next.`); refresh();
+      } else {
+        await rpc("return_from_job", { p_location: S.cur, p_job: draft.job.trim(), p_lines: lines, p_note: (draft.note || "").trim() });
+        draft = null; await loadAll(); closeModal(); toast(`Returned ${lines.length} item${lines.length === 1 ? "" : "s"} from ${jobNo}.`); refresh();
+      }
     });
   const add = () => { rqSync(); const m = rqFind($("#rqCode").value), q = parseInt($("#rqQty").value, 10) || 0; if (!m) return mErr(f, "Pick a material from the list."); if (q < 1) return mErr(f, "Enter a quantity above 0."); const ex = draft.lines.find(l => l.code === m.code); if (ex) ex.qty += q; else draft.lines.push({ code: m.code, qty: q }); reqModal(); $("#rqCode").focus(); };
   f.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "rqCode") { e.preventDefault(); add(); } });
   f._add = add;
+  if (issue) { const jb = $("#rqJob"); jb.addEventListener("change", () => rqJobFill()); }
   if (d.cam) {
     const msg = $("#rqCamMsg");
     camStart($("#rqCamBox"), $("#rqVideo"), msg, text => {
@@ -606,7 +626,7 @@ function renderTeam() {
     ${S.invites.length ? `<p class="sub" style="margin-top:12px">Approved, waiting for them to sign up</p>${S.invites.map(v => `<div class="item"><div><div class="nm">${esc(v.name)} <span class="role">${esc(v.role)}</span></div><div class="meta">${esc(v.email)}</div><div class="meta">${locLine(v.location_ids)}</div></div><button class="btn light sm" data-act="cancelInvite" data-email="${esc(v.email)}">Cancel</button></div>`).join("")}<p class="sub" style="margin-top:12px">People with accounts</p>` : ""}
     ${sorted.map(p => `<div class="item"><div><div class="nm">${esc(p.name)} ${p.role === "pending" ? '<span class="role pending">Needs approval</span>' : ""}${p.active ? "" : ' <span class="role pending">Off</span>'}</div><div class="meta">${esc(p.email)}</div>
       <div class="meta">${p.role === "admin" ? "All locations" : p.role === "pending" ? "No access yet" : locLine(S.uloc[p.id])}</div></div>
-      ${p.id === S.me.id ? '<span class="role">You</span>' : `<div style="text-align:right"><span class="role${p.role === "pending" ? " pending" : ""}">${p.role === "pending" ? "No access" : esc(p.role)}</span><div style="margin-top:8px"><button class="btn light sm" data-act="personForm" data-id="${p.id}">Manage</button></div></div>`}</div>`).join("")}`;
+      ${p.id === S.me.id ? '<span class="role">You</span>' : `<div style="text-align:right">${p.can_dashboard ? '<span class="role">Dashboard</span> ' : ""}<span class="role${p.role === "pending" ? " pending" : ""}">${p.role === "pending" ? "No access" : esc(p.role)}</span><div style="margin-top:8px"><button class="btn light sm" data-act="personForm" data-id="${p.id}">Manage</button></div></div>`}</div>`).join("")}${teamExtras()}`;
 }
 
 // ---------- profile ----------
@@ -719,7 +739,7 @@ const A = {
       await loadAll(); closeModal(); renderTeam(); toast("Saved.");
     });
   },
-  rqNew: d => { draft = { kind: d.k, job: "", note: "", lines: [] }; reqModal(); },
+  rqNew: d => { draft = { kind: d.k, job: "", note: "", lines: [], foreman: "", address: "", siteNotes: "", needed: "", boxes: 1 }; reqModal(); },
   rqCam: () => { rqSync(); draft.cam = !draft.cam; draft.camMsg = ""; if (!draft.cam) stopCam(); reqModal(); },
   rqAdd: () => $("#modal form")._add(),
   rqDel: d => { rqSync(); draft.lines = draft.lines.filter(l => l.code !== d.code); reqModal(); },
@@ -746,6 +766,7 @@ const A = {
       <label>Locations they can work in (admins always see all)</label>
       <div class="pick" style="max-height:none">${S.allLocs.filter(l => l.active).map(l => `<label><input type="checkbox" name="l" value="${l.id}" ${have.includes(l.id) ? "checked" : ""}>${esc(l.name)}</label>`).join("")}</div>
       ${p ? `<label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" name="on" style="width:auto;min-height:0" ${p.active ? "checked" : ""}> Account is on (uncheck to switch off without deleting)</label>` : ""}
+      <label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" name="dash" style="width:auto;min-height:0" ${p?.can_dashboard ? "checked" : ""}> Can see the Dashboard (admins always can)</label>
       <div class="err"></div>
       <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Save</button></div>
       ${p ? `<button type="button" class="btn danger block" style="margin-top:12px" data-act="removePerson" data-id="${p.id}">Remove this person</button>` : ""}`, async fd => {
@@ -753,9 +774,18 @@ const A = {
       if (!name) return mErr(f, "Enter a name.");
       if (!p) { await rpc("invite_person", { p_email: (fd.get("email") || "").trim(), p_name: name, p_role: r, p_locations: locs }); toast("Approved. Ask them to sign up with that email."); }
       else {
+        const before = { name: p.name, role: p.role, active: p.active, locs: [...have], dash: !!p.can_dashboard };
         if (name !== p.name) await rpc("rename_person", { p_user: p.id, p_name: name });
         await rpc("set_role", { p_user: p.id, p_role: r, p_active: !!fd.get("on") });
-        await rpc("set_user_locations", { p_user: p.id, p_locations: locs }); toast("Saved.");
+        await rpc("set_user_locations", { p_user: p.id, p_locations: locs });
+        await rpc("set_dashboard_access", { p_user: p.id, p_on: !!fd.get("dash") });
+        toastUndo(`Saved ${name}.`, async () => {
+          if (before.name !== name) await rpc("rename_person", { p_user: p.id, p_name: before.name });
+          await rpc("set_role", { p_user: p.id, p_role: before.role, p_active: before.active });
+          await rpc("set_user_locations", { p_user: p.id, p_locations: before.locs });
+          await rpc("set_dashboard_access", { p_user: p.id, p_on: before.dash });
+          await loadAll(); renderTeam(); toast("Change undone.");
+        });
       }
       await loadAll(); closeModal(); renderTeam();
     });
@@ -784,6 +814,7 @@ $("#codeForm").addEventListener("submit", e => { e.preventDefault(); find($("#co
 // ---------- start ----------
 (async function boot() {
   if (!window.supabase) { gate('<div class="card"><h3>Can\'t reach the service</h3><p class="meta">Check your connection and reload the page.</p></div>'); return; }
+  if (window.APP_CONFIG.env === "test") $("#envBanner").hidden = false;
   sb = window.supabase.createClient(window.APP_CONFIG.url, window.APP_CONFIG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   sb.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY") newPasswordScreen(); });
   const { data: { session } } = await sb.auth.getSession();

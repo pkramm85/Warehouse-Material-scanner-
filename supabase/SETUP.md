@@ -30,3 +30,13 @@ Other ways:
 - They open the app and sign up with their work email, then confirm the email.
 - You approve them under **Team**, pick their role, and tap their locations line to choose where they can work.
 - Supabase's built-in email is limited to a few messages per hour. For a big rollout, create users under **Authentication > Users > Add user** with "Auto confirm" ticked, or set up a custom email sender later.
+
+## Pack slips (migration 005)
+
+Run `supabase/005_pack_slips.sql` in the SQL Editor after `schema.sql` (or after 002 to 004 on an existing project).
+It adds pack slips, sign-off, box scanning, the fleet list, saved job details, dashboard access and reminder timers.
+It is safe to run twice. After it runs:
+
+1. Sign in as an Admin, open **Team**, and add the fleet under **Fleet** (names exactly as in Samsara).
+2. Open **Team > Manage** on anyone who should see the Dashboard and tick **Can see the Dashboard** (Admins always can).
+3. `config.js` has an `ENV` switch. `"test"` points at the test project and shows a red banner; set it to `"live"` only after 005 has been run on the live project.
