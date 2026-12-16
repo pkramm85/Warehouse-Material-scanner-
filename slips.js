@@ -473,7 +473,7 @@ function renderLoadBoard() {
 }
 
 // ---------- STOCK (desktop data table) ----------
-let stockSort = { k: "name", d: 1 }, stockChip = "all", stockAll = false;
+let stockSort = { k: "name", d: 1 }, stockChip = "all", stockAll = false, stockSel = null;
 function renderStockDesk() {
   const all = Object.values(S.materials), mg = isManager();
   const cnt = { all: all.length, ok: 0, low: 0, out: 0 }; all.forEach(m => cnt[state(m)]++);
@@ -493,8 +493,8 @@ function renderStockDesk() {
       <div class="row">${mg ? `<button class="btn light sm" data-act="exportStock">Export</button><button class="btn light sm" data-act="import">Import counts</button><button class="btn light sm" data-act="labels">Print labels</button><button class="btn dark sm" data-act="addNew">+ Add material</button>` : ""}</div></div>
     <div class="stk-bar"><div class="stk-q"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="stockQ" placeholder="Search name or code, e.g. “emt 3/4”" value="${esc(stockQ)}" autocomplete="off"></div>
       <div class="stk-chips">${chip("all", "All")}${chip("ok", "In stock")}${chip("low", "Low")}${chip("out", "Out")}</div></div>
-    <div class="stk-card"><div class="stk-scroll"><table class="stk-t"><thead><tr>${th("name", "Item")}${th("qty", "On hand", "r")}${th("min", "Restock at", "r")}${th("status", "Status")}${th("last", "Last issued")}<th></th></tr></thead><tbody>
-    ${shown.map(m => { const st = state(m), l = last[m.code]; return `<tr>
+    <div class="stk-wrap ${stockSel && S.materials[stockSel] ? "withp" : ""}"><div class="stk-card"><div class="stk-scroll"><table class="stk-t"><thead><tr>${th("name", "Item")}${th("qty", "On hand", "r")}${th("min", "Restock at", "r")}${th("status", "Status")}${th("last", "Last issued")}<th></th></tr></thead><tbody>
+    ${shown.map(m => { const st = state(m), l = last[m.code]; return `<tr class="${stockSel === m.code ? "sel" : ""}" data-act="stockOpen" data-code="${esc(m.code)}">
       <td><div class="nm">${esc(m.name)}</div><div class="cd">${esc(m.code)}</div></td>
       <td class="r"><b class="q ${st}">${m.qty.toLocaleString()}</b> <span class="u">${esc(unit(m))}</span></td>
       <td class="r">${m.min > 0 ? m.min.toLocaleString() : '<span class="u">Not set</span>'}</td>
@@ -502,7 +502,7 @@ function renderStockDesk() {
       <td>${l ? `<div>${ago(l.ts)}</div><div class="cd">${esc(l.user || "")}</div>` : '<span class="u">—</span>'}</td>
       <td class="ta">${act("matHist", m.code, ICON.hist, "History")}${mg ? act("edit", m.code, ICON.edit, "Edit / restock level") + act("fix", m.code, ICON.fix, "Correct count") + act("labels", m.code, ICON.bar, "Print label") + act("del", m.code, ICON.del, "Delete", "del") : ""}</td></tr>`; }).join("")}
     </tbody></table>${rows.length ? "" : `<div class="empty"><b>${all.length ? "No matches" : "No materials yet"}</b>${all.length ? "Try fewer words or a different status." : "Add a material or import your COINS counts."}</div>`}</div>
-    <div class="stk-foot"><span>Showing ${shown.length.toLocaleString()} of ${rows.length.toLocaleString()}</span>${rows.length > shown.length ? `<button class="btn light sm" data-act="stockAll">Show all ${rows.length.toLocaleString()}</button>` : ""}</div></div></div>`;
+    <div class="stk-foot"><span>Showing ${shown.length.toLocaleString()} of ${rows.length.toLocaleString()}</span>${rows.length > shown.length ? `<button class="btn light sm" data-act="stockAll">Show all ${rows.length.toLocaleString()}</button>` : ""}</div></div>${stockPanel(last)}</div></div>`;
   const i = $("#stockQ");
   i.oninput = e => { stockQ = e.target.value; stockAll = false; const p = e.target.selectionStart; renderStockDesk(); const n = $("#stockQ"); n.focus(); n.setSelectionRange(p, p); };
 }
@@ -511,3 +511,27 @@ Object.assign(A, {
   stockChip: ds => { stockChip = ds.c; stockAll = false; renderStockDesk(); },
   stockAll: () => { stockAll = true; renderStockDesk(); },
 });
+
+function stockPanel(last) {
+  const m = stockSel && S.materials[stockSel]; if (!m) return "";
+  const mg = isManager(), st = state(m), l = last[m.code], now = Date.now();
+  const mine = S.scans.filter(x => x.code === m.code);
+  const used30 = mine.filter(x => x.type === "out" && now - x.ts < 30 * 864e5).reduce((a, x) => a + Math.abs(x.delta), 0);
+  const pct = m.min > 0 ? Math.min(100, Math.round(m.qty / (m.min * 2) * 100)) : null;
+  const when = ts => new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" }) + " · " + new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const btn = (a, ic, t, cls = "") => `<button class="${cls}" data-act="${a}" data-code="${esc(m.code)}">${ic}${t}</button>`;
+  return `<aside class="stk-p" aria-label="Item details">
+    <div class="sp-h"><div><div class="cd">${esc(m.code)}</div><h3>${esc(m.name)}</h3></div><button class="x" data-act="stockClose" aria-label="Close">✕</button></div>
+    <div class="sp-q"><b class="q ${st}">${m.qty.toLocaleString()}</b><span>${esc(unit(m))} on hand</span><span class="sb ${st}">${st === "out" ? "Out of stock" : st === "low" ? "Low" : "In stock"}</span></div>
+    ${pct !== null ? `<div class="meter"><i style="width:${pct}%;background:${st === "ok" ? "#2f7d4f" : st === "low" ? "#d4a72c" : "#c8453f"}"></i></div><div class="sp-n">Restock level ${m.min.toLocaleString()} ${esc(unit(m))}</div>` : `<div class="sp-n">No restock level set${mg ? " · use Edit to add one" : ""}</div>`}
+    <div class="sp-g"><div><small>Issued, 30 days</small><b>${used30.toLocaleString()} ${esc(unit(m))}</b></div><div><small>Last issued</small><b>${l ? new Date(l.ts).toLocaleDateString([], { month: "short", day: "numeric" }) : "—"}</b></div></div>
+    <div class="sp-a">${btn("matHist", ICON.hist, "Full history")}${mg ? btn("edit", ICON.edit, "Edit / restock level") + btn("fix", ICON.fix, "Correct count") + btn("labels", ICON.bar, "Print label") : ""}${S.dest.length > 1 && m.qty > 0 ? btn("transfer", ICON.move, "Transfer") : ""}${mg ? btn("del", ICON.del, "Delete", "del") : ""}</div>
+    <div class="sp-s">Recent activity</div>
+    ${mine.slice(0, 8).map(x => `<div class="sp-r"><div><b>${x.delta > 0 ? "+" : ""}${x.delta}</b> <span>${esc(x.type)}${x.job ? " · " + esc(x.job) : ""}</span><div class="cd">${esc(x.user || "")} · ${when(x.ts)}</div></div><em>${x.after} left</em></div>`).join("") || '<div class="sp-n">No activity yet.</div>'}
+  </aside>`;
+}
+Object.assign(A, {
+  stockOpen: ds => { stockSel = ds.code; renderStockDesk(); },
+  stockClose: () => { stockSel = null; renderStockDesk(); },
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && stockSel && tab === "stock" && !$("#modal[open]")) { stockSel = null; renderStockDesk(); } });
