@@ -289,29 +289,130 @@ Object.assign(A, {
 
 // ---------- DASHBOARD ----------
 let dashAll = false, dashData = null, dashSeq = 0;
+const DAY = 864e5, num = n => Math.round(n).toLocaleString();
+const dayStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return +x; };
+const SVGNS = "http://www.w3.org/2000/svg";
+const fmtMin = m => (m == null ? "–" : m < 90 ? `${Math.round(m)} min` : m < 2880 ? `${(m / 60).toFixed(1)} hr` : `${(m / 1440).toFixed(1)} days`);
+
+function dashModel() {
+  const now = Date.now(), today = dayStart(now), sl = S.slips;
+  const loaded = sl.filter(x => x.status === "loaded" && x.loaded_at);
+  const days = Array.from({ length: 14 }, (_, i) => { const t = today - (13 - i) * DAY; return { t, n: 0, label: new Date(t).toLocaleDateString([], { weekday: "short" }), date: new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) }; });
+  loaded.forEach(x => { const i = days.findIndex(d => d.t === dayStart(x.loaded_at)); if (i >= 0) days[i].n++; });
+  const wk = (from, to) => loaded.filter(x => +new Date(x.loaded_at) >= from && +new Date(x.loaded_at) < to);
+  const thisW = wk(today - 6 * DAY, today + DAY), prevW = wk(today - 13 * DAY, today - 6 * DAY);
+  const appr = (from, to) => { const r = sl.filter(x => x.approved_at && +new Date(x.approved_at) >= from && +new Date(x.approved_at) < to); return r.length ? r.reduce((a, x) => a + (new Date(x.approved_at) - new Date(x.staged_at)), 0) / r.length / 60000 : null; };
+  const onTime = list => (list.length ? Math.round(100 * list.filter(x => new Date(x.loaded_at) <= new Date(x.needed_by)).length / list.length) : null);
+  const issued = {};
+  S.scans.filter(x => x.type === "out" && x.delta < 0 && +new Date(x.ts) >= now - 30 * DAY).forEach(x => { const k = x.code; (issued[k] ||= { code: k, name: x.name, unit: x.unit, n: 0 }).n += -x.delta; });
+  const top = Object.values(issued).sort((a, b) => b.n - a.n).slice(0, 6);
+  const feed = [];
+  sl.forEach(x => {
+    feed.push({ t: x.staged_at, kind: "wait", who: x.staged_by_name, text: `staged ${x.slip_no} for ${x.job}` });
+    if (x.approved_at) feed.push({ t: x.approved_at, kind: "info", who: x.approved_by_name, text: `approved ${x.slip_no}${x.truck_name ? " on " + x.truck_name : ""}` });
+    if (x.loaded_at) feed.push({ t: x.loaded_at, kind: "good", who: "", text: `${x.slip_no} loaded${x.override_state ? " (incomplete, flagged)" : ""}` });
+    if (x.rejected_at) feed.push({ t: x.rejected_at, kind: "bad", who: x.rejected_by_name, text: `rejected ${x.slip_no}: ${REASONS[x.reject_reason] || ""}` });
+    if (x.cancelled_at) feed.push({ t: x.cancelled_at, kind: "bad", who: x.cancelled_by_name, text: `cancelled ${x.slip_no}` });
+  });
+  feed.sort((a, b) => new Date(b.t) - new Date(a.t));
+  return { days, thisW: thisW.length, prevW: prevW.length, apprNow: appr(today - 6 * DAY, today + DAY), apprPrev: appr(today - 13 * DAY, today - 6 * DAY),
+    onTime: onTime(wk(today - 13 * DAY, today + DAY)), top, feed: feed.slice(0, 7), open: sl.filter(x => OPEN.includes(x.status)).length };
+}
+const delta = (cur, prev, goodUp = true, suffix = "") => {
+  if (cur == null || prev == null || prev === 0 && cur === 0) return `<span class="dl flat">no change</span>`;
+  const d = cur - prev, pct = prev ? Math.round(100 * d / prev) : null;
+  if (d === 0) return `<span class="dl flat">no change</span>`;
+  const good = goodUp ? d > 0 : d < 0;
+  return `<span class="dl ${good ? "up" : "dn"}">${d > 0 ? "▲" : "▼"} ${pct == null ? num(Math.abs(d)) : Math.abs(pct) + "%"}${suffix}</span>`;
+};
+function spark(vals, w = 120, h = 34) {
+  const max = Math.max(1, ...vals), st = (w - 8) / (vals.length - 1);
+  const pts = vals.map((v, i) => [4 + i * st, h - 5 - (v / max) * (h - 12)]);
+  const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  const e = pts[pts.length - 1];
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d} L${e[0]} ${h} L4 ${h} Z" class="sp-a"/><path d="${d}" class="sp-l"/><circle cx="${e[0]}" cy="${e[1]}" r="4" class="sp-d"/></svg>`;
+}
+function dayChart(days) {
+  const W = 620, H = 220, L = 30, B = 28, T = 14, pw = W - L - 8, ph = H - B - T, max = Math.max(4, ...days.map(d => d.n)), top = Math.ceil(max / 4) * 4;
+  const bw = Math.min(24, pw / days.length - 10), step = pw / days.length, peak = days.reduce((a, d) => (d.n > a.n ? d : a), days[0]);
+  const grid = [0, 1, 2, 3, 4].map(i => { const y = T + ph - (i / 4) * ph; return `<line x1="${L}" x2="${W - 8}" y1="${y}" y2="${y}" class="gl"/><text x="${L - 8}" y="${y + 4}" class="ax" text-anchor="end">${Math.round(top * i / 4)}</text>`; }).join("");
+  const bars = days.map((d, i) => {
+    const x = L + i * step + (step - bw) / 2, h = (d.n / top) * ph, y = T + ph - h, isToday = i === days.length - 1;
+    const tip = `${d.date}: ${d.n} slip${d.n === 1 ? "" : "s"} loaded`;
+    return `<g data-tip="${esc(tip)}"><rect x="${L + i * step}" y="${T}" width="${step}" height="${ph + B}" fill="transparent"/>
+      ${d.n ? `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" class="cb ${isToday ? "today" : ""}"/><rect x="${x}" y="${T + ph - Math.min(4, h)}" width="${bw}" height="${Math.min(4, h)}" class="cb ${isToday ? "today" : ""}"/>` : `<rect x="${x}" y="${T + ph - 2}" width="${bw}" height="2" class="cb zero"/>`}
+      <text x="${x + bw / 2}" y="${H - 8}" class="ax" text-anchor="middle">${i % 2 === (days.length - 1) % 2 ? d.label.slice(0, 3) : ""}</text></g>`;
+  }).join("");
+  const pk = peak.n ? `<text x="${L + days.indexOf(peak) * step + step / 2}" y="${T + ph - (peak.n / top) * ph - 7}" class="pk" text-anchor="middle">${peak.n}</text>` : "";
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Slips loaded per day, last 14 days">${grid}${bars}${pk}</svg>
+    <table class="sr"><caption>Slips loaded per day</caption>${days.map(d => `<tr><th>${d.date}</th><td>${d.n}</td></tr>`).join("")}</table>`;
+}
+function donut(parts, total, centerTop, centerSub) {
+  const R = 62, C = 2 * Math.PI * R; let off = 0;
+  const segs = parts.filter(p => p.n > 0).map(p => { const len = (p.n / total) * C, gap = parts.filter(q => q.n > 0).length > 1 ? 3 : 0; const el = `<circle r="${R}" cx="80" cy="80" fill="none" stroke="${p.color}" stroke-width="18" stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 80 80)" data-tip="${esc(p.label + ": " + num(p.n))}"/>`; off += len; return el; }).join("");
+  return `<svg viewBox="0 0 160 160" class="donut" role="img" aria-label="Stock health"><circle r="${R}" cx="80" cy="80" fill="none" stroke="#e8ece9" stroke-width="18"/>${segs}
+    <text x="80" y="82" text-anchor="middle" class="dn-big">${centerTop}</text><text x="80" y="100" text-anchor="middle" class="dn-sub">${centerSub}</text></svg>`;
+}
+const hbars = (rows, unitFn) => { const max = Math.max(1, ...rows.map(r => r.v)); return rows.map(r => `<div class="hb" data-tip="${esc(r.tip || "")}"><div class="hb-l">${esc(r.label)}<small>${esc(r.sub || "")}</small></div><div class="hb-t"><i style="width:${Math.max(3, 100 * r.v / max)}%;${r.color ? "background:" + r.color : ""}"></i></div><b>${unitFn ? unitFn(r.v) : num(r.v)}</b></div>`).join(""); };
+
 function renderDash() {
   const v = $("#v-dash");
   const draw = () => {
     const d = dashData;
-    if (!d) { v.innerHTML = '<h2 class="first">Dashboard</h2><div class="empty">Loading&hellip;</div>'; return; }
-    const sl = d.slips, mg = isManager();
-    const kpi = (label, n, cls = "", act = "") => `<div class="kpi ${cls}" ${act ? `data-act="goSlips" data-k="${act}"` : ""}><b>${n}</b><small>${label}</small></div>`;
-    v.innerHTML = `<div class="top2"><div><h2 class="first">Dashboard</h2><p class="sub">${dashAll ? "All your locations" : esc(curName())}</p></div>
-      ${S.locs.length > 1 ? `<button class="btn light sm" data-act="dashScope">${dashAll ? "Just " + esc(curName()) : "All locations"}</button>` : ""}</div>
-      <h2 class="dh">Stock health</h2>
-      <div class="kpis">${kpi("Materials", d.materials)}${kpi("Low on stock", d.low, d.low ? "low" : "")}${kpi("Out of stock", d.out, d.out ? "out" : "")}${kpi("Units held for slips", d.held_units)}</div>
-      <h2 class="dh">Slip pipeline</h2>
-      <div class="kpis">${kpi("Staged", sl.staged, sl.staged ? "low" : "", "staged")}${kpi("Approved, ready to load", sl.approved, "", "approved")}${kpi("Loaded today", sl.loaded_today, "good", "loaded")}
-        ${kpi("Rejected", sl.rejected, sl.rejected ? "out" : "", "rejected")}${kpi("Cancels waiting", sl.cancel_waiting, sl.cancel_waiting ? "out" : "", "rejected")}${kpi("Incomplete loads", sl.incomplete_loads, sl.incomplete_loads ? "low" : "", "approved")}${kpi("Overrides to approve", sl.overrides_waiting, sl.overrides_waiting ? "out" : "", "open")}
-        ${kpi("Overdue / escalated", d.waiting.reminders + d.waiting.escalated, d.waiting.escalated ? "out" : d.waiting.reminders ? "low" : "", "open")}</div>
-      ${mg ? `<h2 class="dh">Waiting on you</h2>${S.waiting.length ? `<div class="card" style="margin-top:6px">${S.waiting.map(w => `<div class="item"><div><div class="nm">${esc(w.slip_no)} &middot; ${esc(w.job)}</div><div class="meta">${esc(w.action)} &middot; ${esc(waitText(w))}</div></div><span class="badge ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : ""}">${w.level >= 2 ? "Escalated" : w.level === 1 ? "Overdue" : "New"}</span></div>`).join("")}<button class="btn dark block" style="margin-top:10px" data-act="goSlips" data-k="open">Open slips</button></div>` : '<div class="empty">Nothing is waiting on you.</div>'}` : ""}
-      <h2 class="dh">Low stock</h2>
-      ${d.low_list.length ? `<div class="card" style="margin-top:6px">${d.low_list.map(m => `<div class="item"><div><div class="nm">${esc(m.name)}</div><div class="meta">${esc(m.code)}${dashAll || S.locs.length > 1 ? " &middot; " + esc(m.location) : ""} &middot; min ${m.min}</div></div><span class="pill ${m.qty <= 0 ? "out" : "low"}">${m.qty}</span></div>`).join("")}</div>` : '<div class="empty">Nothing is running low.</div>'}`;
+    if (!d) { v.innerHTML = '<div class="dash"><div class="dhead"><h2>Operations overview</h2></div><div class="empty">Loading&hellip;</div></div>'; return; }
+    const m = dashModel(), sl = d.slips, mg = isManager();
+    const healthy = Math.max(0, d.materials - d.low - d.out), pctHealthy = d.materials ? Math.round(100 * healthy / d.materials) : 0;
+    const spk = m.days.map(x => x.n), loc = dashAll ? "All locations" : curName();
+    const probs = [["Rejected", sl.rejected], ["Cancels waiting", sl.cancel_waiting], ["Incomplete loads", sl.incomplete_loads], ["Overrides to approve", sl.overrides_waiting]];
+    const funnel = hbars([{ label: "Staged", sub: "waiting for approval", v: sl.staged, color: "#d4a72c" }, { label: "Approved", sub: "ready to load", v: sl.approved, color: "#4a7fb5" }, { label: "Loaded today", sub: "out the door", v: sl.loaded_today, color: "#2f7d4f" }]);
+    v.innerHTML = `<div class="dash">
+      <div class="dhead"><div><div class="eyebrow">${esc(loc)}</div><h2>Operations overview</h2><p class="sub">${new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })} &middot; <span class="live"></span>Live</p></div>
+        ${S.locs.length > 1 ? `<button class="btn light sm" data-act="dashScope">${dashAll ? "Just " + esc(curName()) : "All locations"}</button>` : ""}</div>
+
+      <div class="kp5">
+        <div class="kc"><div class="kl">Slips loaded <small>7 days</small></div><div class="kv">${num(m.thisW)}</div><div class="kf">${delta(m.thisW, m.prevW)} <span>vs previous 7 days</span></div>${spark(spk)}</div>
+        <div class="kc"><div class="kl">Approval time <small>average</small></div><div class="kv">${fmtMin(m.apprNow)}</div><div class="kf">${delta(m.apprNow, m.apprPrev, false)} <span>vs previous 7 days</span></div><div class="ksub">Staged to approved</div></div>
+        <div class="kc"><div class="kl">On-time loads <small>14 days</small></div><div class="kv">${m.onTime == null ? "–" : m.onTime + "%"}</div><div class="kf"><span>Loaded by the needed-by time</span></div><div class="meter"><i style="width:${m.onTime || 0}%"></i></div></div>
+        <div class="kc ${d.out ? "crit" : d.low ? "warn" : ""}"><div class="kl">Stock alerts</div><div class="kv">${num(d.low + d.out)}</div><div class="kf"><span>${num(d.out)} out &middot; ${num(d.low)} low</span></div><div class="ksub">of ${num(d.materials)} materials</div></div>
+        <div class="kc"><div class="kl">Open slips</div><div class="kv">${num(m.open)}</div><div class="kf"><span>${num(d.held_units)} units held</span></div><div class="ksub">Staged, approved or in review</div></div>
+      </div>
+
+      <div class="dgrid">
+        <section class="pn s8"><header><h3>Slips loaded per day</h3><span>Last 14 days</span></header>${dayChart(m.days)}</section>
+        <section class="pn s4"><header><h3>Slip pipeline</h3><span>Right now</span></header>${funnel}
+          <div class="chips2">${probs.map(([l, n]) => `<button class="c2 ${n ? "on" : ""}" data-act="goSlips" data-k="${l === "Overrides to approve" ? "open" : l === "Incomplete loads" ? "approved" : "rejected"}"><b>${n}</b>${l}</button>`).join("")}</div></section>
+
+        <section class="pn s4"><header><h3>Stock health</h3><span>${num(d.materials)} materials</span></header>
+          <div class="dwrap">${donut([{ n: healthy, color: "#2f7d4f", label: "Healthy" }, { n: d.low, color: "#d4a72c", label: "Low" }, { n: d.out, color: "#c8453f", label: "Out" }], Math.max(1, d.materials), pctHealthy + "%", "healthy")}
+          <ul class="lg"><li><i style="background:#2f7d4f"></i>Healthy <b>${num(healthy)}</b></li><li><i style="background:#d4a72c"></i>Low <b>${num(d.low)}</b></li><li><i style="background:#c8453f"></i>Out <b>${num(d.out)}</b></li></ul></div>
+          <p class="note2">Low means at or under its minimum. Set minimums on the Stock tab to sharpen this.</p></section>
+        <section class="pn s4"><header><h3>Running low</h3><span>Lowest first</span></header>
+          ${d.low_list.length ? d.low_list.slice(0, 7).map(x => `<div class="lr"><div><b>${esc(x.name)}</b><small>${esc(x.code)}${dashAll ? " · " + esc(x.location) : ""}</small></div><div class="lq"><div class="meter sm ${x.qty <= 0 ? "r" : "a"}"><i style="width:${Math.min(100, Math.round(100 * Math.max(0, x.qty) / Math.max(1, x.min)))}%"></i></div><span>${num(x.qty)} / ${num(x.min)}</span></div></div>`).join("") : '<div class="empty">Nothing is running low. Minimums set on the Stock tab appear here.</div>'}</section>
+        <section class="pn s4"><header><h3>Most issued</h3><span>Last 30 days</span></header>
+          ${m.top.length ? hbars(m.top.map(t => ({ label: t.name, sub: t.code, v: t.n, tip: `${t.name}: ${num(t.n)} ${t.unit} issued` })), n => num(n)) : '<div class="empty">No issues in the last 30 days.</div>'}</section>
+
+        <section class="pn s6"><header><h3>Waiting on you</h3><span>${mg ? S.waiting.length + " open" : "Managers and Admins"}</span></header>
+          ${mg ? (S.waiting.length ? S.waiting.slice(0, 6).map(w => `<div class="wr"><span class="dot ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : "info"}"></span><div><b>${esc(w.slip_no)} &middot; ${esc(w.job)}</b><small>${esc(w.action)} &middot; ${esc(waitText(w))}</small></div><span class="badge ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : ""}">${w.level >= 2 ? "Escalated" : w.level === 1 ? "Overdue" : "New"}</span></div>`).join("") + `<button class="btn dark block" style="margin-top:12px" data-act="goSlips" data-k="open">Open slips</button>` : '<div class="empty">You are all caught up.</div>') : `<div class="empty">${d.waiting.total} item${d.waiting.total === 1 ? "" : "s"} waiting on managers${d.waiting.escalated ? ", " + d.waiting.escalated + " escalated" : ""}.</div>`}</section>
+        <section class="pn s6"><header><h3>Recent activity</h3><span>Latest</span></header>
+          ${m.feed.length ? `<div class="feed">${m.feed.map(f => `<div class="fr"><span class="dot ${f.kind}"></span><div><span class="ft">${f.who ? "<b>" + esc(f.who) + "</b> " : ""}${esc(f.text)}</span><small>${when(f.t)}</small></div></div>`).join("")}</div>` : '<div class="empty">Activity appears here as slips move.</div>'}</section>
+      </div></div>`;
   };
   draw();
   const seq = ++dashSeq;
   rpc("dashboard_summary", { p_location: dashAll ? null : S.cur }).then(d => { if (seq === dashSeq && tab === "dash") { dashData = d; draw(); } }).catch(e => { if (seq === dashSeq) fail(e); });
 }
+// One floating tooltip for every chart mark that carries data-tip.
+(() => {
+  let tip;
+  const el = () => tip || (tip = Object.assign(document.createElement("div"), { id: "vtip" }), document.body.appendChild(tip), tip);
+  document.addEventListener("pointermove", e => {
+    const t = e.target.closest && e.target.closest("#v-dash [data-tip]");
+    if (!t || !t.dataset.tip) { if (tip) tip.style.display = "none"; return; }
+    const x = el(); x.textContent = t.dataset.tip; x.style.display = "block";
+    x.style.left = Math.min(innerWidth - x.offsetWidth - 8, e.clientX + 14) + "px"; x.style.top = Math.max(8, e.clientY - 38) + "px";
+  });
+  document.addEventListener("pointerleave", () => { if (tip) tip.style.display = "none"; }, true);
+})();
 Object.assign(A, {
   dashScope: () => { dashAll = !dashAll; dashData = null; renderDash(); },
   goSlips: d => { slipFilter = d.k; jobQ = ""; showTab("jobs"); },
