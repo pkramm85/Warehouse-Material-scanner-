@@ -20,7 +20,7 @@ const ICON = {
 
 // ---------- state + backend ----------
 const S = { me: null, locs: [], allLocs: [], dest: [], cur: null, materials: {}, scans: [], counts: [], team: [], invites: [], uloc: {}, detail: null,
-  slips: [], boxes: {}, trucks: [], foremen: [], jobSites: {}, timers: { remind: 30, escalate: 60 }, waiting: [] };
+  tools: [], tco: [], toolsOn: false, slips: [], boxes: {}, trucks: [], foremen: [], jobSites: {}, timers: { remind: 30, escalate: 60 }, waiting: [] };
 let sb = null;
 const role = () => S.me?.role;
 const isManager = () => role() === "manager" || role() === "admin";
@@ -63,6 +63,7 @@ async function loadAll() {
     S.counts = c.map(r => ({ id: r.id, ts: Date.parse(r.created_at), by: r.by_name, status: r.status }));
   }
   await loadSlips();
+  await loadTools();
   if (isAdmin()) {
     S.team = await ok(sb.from("profiles").select("*").order("created_at"));
     S.invites = await ok(sb.from("invites").select("*").order("created_at"));
@@ -76,7 +77,7 @@ function liveReload() {
 }
 function subscribe() {
   const ch = sb.channel("live");
-  ["materials", "stock", "scans", "counts", "locations", "user_locations", "profiles", "invites", "pack_slips", "slip_boxes", "trucks", "job_sites", "foremen", "settings"].forEach(t => ch.on("postgres_changes", { event: "*", schema: "public", table: t }, liveReload));
+  ["materials", "stock", "scans", "counts", "locations", "user_locations", "profiles", "invites", "pack_slips", "slip_boxes", "trucks", "job_sites", "foremen", "settings", ...(S.toolsOn ? ["tools", "tool_checkouts"] : [])].forEach(t => ch.on("postgres_changes", { event: "*", schema: "public", table: t }, liveReload));
   ch.subscribe();
 }
 const curName = () => S.locs.find(l => l.id === S.cur)?.name || "";
@@ -216,6 +217,7 @@ let tab = "scan", mode = "out", histFilter = "all", histQ = "", stockQ = "", low
 function showTab(t) {
   if (t !== "scan") stopCam();
   if (t !== "load") loadCamWanted = false;
+  if (t !== "tools") toolCamWanted = false;
   tab = t;
   $$(".view").forEach(v => v.classList.toggle("active", v.id === "v-" + t));
   $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
@@ -232,8 +234,9 @@ function refresh(opts = {}) {
   if (opts.quiet && tab === "counts" && openCount && S.detail?.status === "open") return; // don't wipe numbers being typed
   if (opts.quiet && document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && ["stock", "history", "team", "jobs", "load"].includes(tab)) return;
   $$(".tabs [data-t=dash]").forEach(b => (b.hidden = !canDash()));
+  $$(".tabs [data-t=tools]").forEach(b => (b.hidden = !S.toolsOn));
   if (tab === "dash" && !canDash()) { tab = "scan"; }
-  ({ scan: renderScan, dash: renderDash, load: renderLoad, jobs: renderJobs, stock: renderStock, history: renderHistory, counts: renderCounts, team: renderTeam, help() {} })[tab]();
+  ({ scan: renderScan, dash: renderDash, load: renderLoad, jobs: renderJobs, tools: renderTools, stock: renderStock, history: renderHistory, counts: renderCounts, team: renderTeam, help() {} })[tab]();
 }
 
 // ---------- SCAN ----------

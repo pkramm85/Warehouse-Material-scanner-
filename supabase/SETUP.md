@@ -40,3 +40,8 @@ It is safe to run twice. After it runs:
 1. Sign in as an Admin, open **Team**, and add the fleet under **Fleet** (names exactly as in Samsara).
 2. Open **Team > Manage** on anyone who should see the Dashboard and tick **Can see the Dashboard** (Admins always can).
 3. `config.js` has an `ENV` switch. `"test"` points at the test project and shows a red banner; set it to `"live"` only after 005 has been run on the live project.
+
+## Tools (migration 006)
+
+Run `supabase/006_tools.sql` in the SQL Editor (open the file on GitHub, click Raw, Ctrl+A, Ctrl+C, paste, Run). It needs `schema.sql` and `005_pack_slips.sql` first. Safe to run twice.
+It adds the Tools tab: tools with their own ID and barcode (T-0001), counted items (ladders, cords), check-out to a job, truck or person, returns with a condition, service dates, and usage reports. Until it is run, the Tools tab stays hidden and nothing else changes.
