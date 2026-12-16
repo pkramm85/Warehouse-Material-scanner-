@@ -471,3 +471,43 @@ function renderLoadBoard() {
     <h2 class="dh">Recently loaded</h2>
     ${table(["Slip", "Job", "Foreman / site", "Truck", "Needed by", "Loaded"], done.map(s => row(s, `${when(s.loaded_at)}${s.override_state ? ` <span class="badge ${s.override_state === "approved" ? "good" : "bad"}">Incomplete ${s.override_state}</span>` : ""}`)), "Nothing has been loaded yet.")}`;
 }
+
+// ---------- STOCK (desktop data table) ----------
+let stockSort = { k: "name", d: 1 }, stockChip = "all", stockAll = false;
+function renderStockDesk() {
+  const all = Object.values(S.materials), mg = isManager();
+  const cnt = { all: all.length, ok: 0, low: 0, out: 0 }; all.forEach(m => cnt[state(m)]++);
+  const last = {}; S.scans.forEach(s => { if (s.type === "out" && !last[s.code]) last[s.code] = s; });
+  const terms = stockQ.toLowerCase().split(/\s+/).filter(Boolean);
+  const rank = { out: 0, low: 1, ok: 2 }, k = stockSort.k, d = stockSort.d;
+  const val = { name: m => m.name.toLowerCase(), code: m => m.code.toLowerCase(), qty: m => m.qty, min: m => m.min, status: m => rank[state(m)], last: m => last[m.code]?.ts || 0 };
+  let rows = all.filter(m => (stockChip === "all" || state(m) === stockChip) && terms.every(t => (m.code + " " + m.name).toLowerCase().includes(t)));
+  rows.sort((a, b) => { const x = val[k](a), y = val[k](b); return (x < y ? -1 : x > y ? 1 : 0) * d || a.name.localeCompare(b.name); });
+  const shown = stockAll ? rows : rows.slice(0, 250);
+  const th = (key, label, cls = "") => `<th class="${cls} ${k === key ? "on" : ""}" data-act="stockSort" data-k="${key}">${label}<i>${k === key ? (d > 0 ? "▲" : "▼") : ""}</i></th>`;
+  const chip = (id, label) => `<button class="sch ${stockChip === id ? "on" : ""} c-${id}" data-act="stockChip" data-c="${id}">${label}<b>${cnt[id]}</b></button>`;
+  const ago = ts => { const dd = Math.floor((Date.now() - ts) / 864e5); return dd <= 0 ? "Today" : dd === 1 ? "Yesterday" : dd < 30 ? dd + " days ago" : new Date(ts).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }); };
+  const act = (a, code, ic, t, cls = "") => `<button class="${cls}" data-act="${a}" data-code="${esc(code)}" title="${t}" aria-label="${t}">${ic}</button>`;
+  $("#v-stock").innerHTML = `<div class="stk">
+    <div class="dhead"><div><div class="eyebrow">${esc(curName())}</div><h2>Inventory</h2><p class="sub">${all.length.toLocaleString()} materials · live counts</p></div>
+      <div class="row">${mg ? `<button class="btn light sm" data-act="exportStock">Export</button><button class="btn light sm" data-act="import">Import counts</button><button class="btn light sm" data-act="labels">Print labels</button><button class="btn dark sm" data-act="addNew">+ Add material</button>` : ""}</div></div>
+    <div class="stk-bar"><div class="stk-q"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="stockQ" placeholder="Search name or code, e.g. “emt 3/4”" value="${esc(stockQ)}" autocomplete="off"></div>
+      <div class="stk-chips">${chip("all", "All")}${chip("ok", "In stock")}${chip("low", "Low")}${chip("out", "Out")}</div></div>
+    <div class="stk-card"><div class="stk-scroll"><table class="stk-t"><thead><tr>${th("name", "Item")}${th("qty", "On hand", "r")}${th("min", "Restock at", "r")}${th("status", "Status")}${th("last", "Last issued")}<th></th></tr></thead><tbody>
+    ${shown.map(m => { const st = state(m), l = last[m.code]; return `<tr>
+      <td><div class="nm">${esc(m.name)}</div><div class="cd">${esc(m.code)}</div></td>
+      <td class="r"><b class="q ${st}">${m.qty.toLocaleString()}</b> <span class="u">${esc(unit(m))}</span></td>
+      <td class="r">${m.min > 0 ? m.min.toLocaleString() : '<span class="u">Not set</span>'}</td>
+      <td><span class="sb ${st}">${st === "out" ? "Out of stock" : st === "low" ? "Low" : "In stock"}</span></td>
+      <td>${l ? `<div>${ago(l.ts)}</div><div class="cd">${esc(l.user || "")}</div>` : '<span class="u">—</span>'}</td>
+      <td class="ta">${act("matHist", m.code, ICON.hist, "History")}${mg ? act("edit", m.code, ICON.edit, "Edit / restock level") + act("fix", m.code, ICON.fix, "Correct count") + act("labels", m.code, ICON.bar, "Print label") + act("del", m.code, ICON.del, "Delete", "del") : ""}</td></tr>`; }).join("")}
+    </tbody></table>${rows.length ? "" : `<div class="empty"><b>${all.length ? "No matches" : "No materials yet"}</b>${all.length ? "Try fewer words or a different status." : "Add a material or import your COINS counts."}</div>`}</div>
+    <div class="stk-foot"><span>Showing ${shown.length.toLocaleString()} of ${rows.length.toLocaleString()}</span>${rows.length > shown.length ? `<button class="btn light sm" data-act="stockAll">Show all ${rows.length.toLocaleString()}</button>` : ""}</div></div></div>`;
+  const i = $("#stockQ");
+  i.oninput = e => { stockQ = e.target.value; stockAll = false; const p = e.target.selectionStart; renderStockDesk(); const n = $("#stockQ"); n.focus(); n.setSelectionRange(p, p); };
+}
+Object.assign(A, {
+  stockSort: ds => { const k = ds.k; stockSort = stockSort.k === k ? { k, d: -stockSort.d } : { k, d: 1 }; renderStockDesk(); },
+  stockChip: ds => { stockChip = ds.c; stockAll = false; renderStockDesk(); },
+  stockAll: () => { stockAll = true; renderStockDesk(); },
+});
