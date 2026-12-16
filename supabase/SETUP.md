@@ -54,3 +54,7 @@ This hides things in the app. It does not change what the database lets an appro
 ## 008: tools on a pack slip (run after 005 and 006)
 
 Paste `008_slip_tools.sql` into the SQL Editor and Run. Then, when staging a slip, "Add a tool" checks each tool out to the job right away. The tools print on the pack slip and show on the slip card. When a cancel is signed off by a second manager, the material goes back to stock and the tools are returned automatically. If any tool is unavailable, the whole slip fails and nothing is taken.
+
+## 009: truck types and the Organization tab (run after 005)
+
+Paste `009_fleet_kind.sql` into the SQL Editor and Run. Then paste `fleet_import.sql` (the Samsara fleet with types) and Run. The Team tab is now called Organization; its sections open and close, and Fleet is grouped by type with a search box.
