@@ -494,6 +494,21 @@ function rqFind(txt) {
   const hits = Object.values(S.materials).filter(m => m.name.toLowerCase() === t.toLowerCase() || m.name.toLowerCase().includes(t.toLowerCase()));
   return hits.length === 1 ? hits[0] : hits.find(m => m.name.toLowerCase() === t.toLowerCase()) || null;
 }
+function rqToolOptions() {
+  return S.tools.filter(t => t.home_location === S.cur).map(toolInfo).filter(i => (i.st === "avail" || i.st === "out" || i.st === "overdue") && i.avail > 0);
+}
+function rqToolsBlock(d) {
+  const picked = d.tools || [];
+  return `<label>Add a tool (optional)</label><p class="meta" style="margin:2px 0 0">Tools on the slip are checked out to the job as soon as it's staged.</p>
+    <div class="row" style="margin-top:6px;align-items:flex-end"><input id="rqToolCode" class="grow" list="toollist" autocomplete="off" placeholder="Tool ID or name"><label style="flex:0 0 70px;margin:0">Qty<input id="rqToolQty" type="number" inputmode="numeric" min="1" value="1"></label><button type="button" class="btn light" data-act="rqToolAdd">Add</button></div>
+    <datalist id="toollist">${rqToolOptions().map(i => `<option value="${esc(i.t.code)}">${esc(i.t.name)}${i.t.kind === "bulk" ? " (" + i.avail + " available)" : ""}</option>`).join("")}</datalist>
+    ${picked.length ? `<div class="pick" style="max-height:160px">${picked.map(p => { const t = toolByCode(p.code); return `<label style="justify-content:space-between"><span>${esc(t?.name || p.code)}<div class="meta">${esc(p.code)}${p.qty > 1 ? " &middot; qty " + p.qty : ""}</div></span><button type="button" class="x" data-act="rqToolDel" data-code="${esc(p.code)}">&#10005;</button></label>`; }).join("")}</div>` : ""}`;
+}
+function rqToolFind(txt) {
+  const t = String(txt || "").trim(); if (!t) return null;
+  const opts = rqToolOptions(), u = t.toUpperCase();
+  return opts.find(i => i.t.code === u) || opts.find(i => i.t.name.toLowerCase() === t.toLowerCase()) || (opts.filter(i => i.t.name.toLowerCase().includes(t.toLowerCase())).length === 1 ? opts.find(i => i.t.name.toLowerCase().includes(t.toLowerCase())) : null);
+}
 function reqModal() {
   const d = draft, issue = d.kind === "issue", n = d.lines.filter(l => l.qty > 0).length;
   const f = modal(`<h3>${issue ? "Issue material to a job" : "Return material from a job"}</h3>
@@ -511,6 +526,7 @@ function reqModal() {
     <div class="row" style="align-items:flex-end"><label class="grow">Qty<input id="rqQty" type="number" inputmode="numeric" min="1" value="1"></label><button type="button" class="btn dark" data-act="rqAdd" style="min-width:110px">Add</button></div>
     <datalist id="matlist">${Object.values(S.materials).map(m => `<option value="${esc(m.code)}">${esc(m.name)}</option>`).join("")}</datalist>
     <div class="pick" style="max-height:260px">${d.lines.length ? d.lines.map(l => { const m = S.materials[l.code]; return `<label style="justify-content:space-between"><span>${esc(m?.name || l.code)}<div class="meta">${esc(l.code)}${issue && m ? " &middot; " + m.qty + " here" : ""}</div></span><span style="display:flex;gap:8px;align-items:center"><input data-rq="${esc(l.code)}" type="number" inputmode="numeric" min="0" value="${l.qty}" style="width:76px;min-height:40px;height:40px"><button type="button" class="x" data-act="rqDel" data-code="${esc(l.code)}">&#10005;</button></span></label>`; }).join("") : '<div class="empty" style="margin:0">No materials added yet.</div>'}</div>
+    ${issue && S.toolsOn ? rqToolsBlock(d) : ""}
     <label>Note (optional)<input name="note" id="rqNote" value="${esc(d.note || "")}"></label>
     <div class="err"></div>
     <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">${issue ? "Stage slip:" : "Return"} ${n} item${n === 1 ? "" : "s"}</button></div>`,
@@ -518,7 +534,7 @@ function reqModal() {
       rqSync();
       const lines = draft.lines.filter(l => l.qty > 0);
       if (!draft.job.trim()) return mErr(f, "Enter a job number.");
-      if (!lines.length) return mErr(f, "Add at least one material.");
+      if (!lines.length && !(issue && (draft.tools || []).length)) return mErr(f, issue && S.toolsOn ? "Add a material or a tool." : "Add at least one material.");
       if (issue) { const over = lines.find(l => l.qty > (S.materials[l.code]?.qty ?? 0)); if (over) return mErr(f, `Only ${S.materials[over.code]?.qty ?? 0} ${unit(S.materials[over.code] || {})} of ${S.materials[over.code]?.name || over.code} on hand here.`); }
       const jobNo = draft.job.trim().toUpperCase();
       if (issue) {
@@ -527,7 +543,8 @@ function reqModal() {
         if (!draft.needed) return mErr(f, "Enter the needed-by date and time.");
         const boxes = parseInt(draft.boxes, 10);
         if (!(boxes >= 1 && boxes <= 99)) return mErr(f, "Enter how many boxes (1 to 99).");
-        const r = await rpc("create_slip", { p_location: S.cur, p_job: draft.job.trim(), p_lines: lines, p_box_count: boxes, p_needed_by: new Date(draft.needed).toISOString(),
+        const tl = draft.tools || [];
+        const r = await rpc(tl.length ? "create_slip_with_tools" : "create_slip", { ...(tl.length ? { p_tools: tl } : {}), p_location: S.cur, p_job: draft.job.trim(), p_lines: lines, p_box_count: boxes, p_needed_by: new Date(draft.needed).toISOString(),
           p_foreman: draft.foreman.trim(), p_address: draft.address.trim(), p_site_notes: (draft.siteNotes || "").trim(), p_note: (draft.note || "").trim() });
         draft = null; await loadAll(); closeModal(); toast(`Staged ${r.slip_no} for ${jobNo}. A different manager approves it next.`); refresh();
       } else {
@@ -774,6 +791,16 @@ const A = {
   rqNew: d => { draft = { kind: d.k, job: "", note: "", lines: [], foreman: "", address: "", siteNotes: "", needed: "", boxes: 1 }; reqModal(); },
   rqCam: () => { rqSync(); draft.cam = !draft.cam; draft.camMsg = ""; if (!draft.cam) stopCam(); reqModal(); },
   rqAdd: () => $("#modal form")._add(),
+  rqToolAdd: () => {
+    rqSync(); const i = rqToolFind($("#rqToolCode").value), q = parseInt($("#rqToolQty").value, 10) || 1;
+    if (!i) return mErr($("#modal form"), "Pick an available tool from the list.");
+    draft.tools = draft.tools || []; const ex = draft.tools.find(p => p.code === i.t.code);
+    const nq = (ex ? ex.qty : 0) + (i.t.kind === "bulk" ? q : 1);
+    if (nq > i.avail && i.t.kind === "bulk") return mErr($("#modal form"), `Only ${i.avail} available.`);
+    if (ex) { if (i.t.kind === "bulk") ex.qty = nq; } else draft.tools.push({ code: i.t.code, qty: i.t.kind === "bulk" ? q : 1 });
+    reqModal();
+  },
+  rqToolDel: d => { rqSync(); draft.tools = (draft.tools || []).filter(p => p.code !== d.code); reqModal(); },
   rqDel: d => { rqSync(); draft.lines = draft.lines.filter(l => l.code !== d.code); reqModal(); },
   rqLoad: async () => {
     rqSync(); if (!draft.job.trim()) return mErr($("#modal form"), "Enter the job number first.");
