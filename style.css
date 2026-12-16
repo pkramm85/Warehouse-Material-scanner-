@@ -408,3 +408,4 @@ label select { margin-top:6px; }
 .sb.h-in { background:#dcf0e3; color:#1f6b3c; } .sb.h-out { background:#fbe9e6; color:#a5302a; } .sb.h-transfer { background:#dfeaf8; color:#1f4f8f; } .sb.h-fix { background:var(--lowbg); color:var(--low); }
 .sb.c-review { background:var(--lowbg); color:var(--low); } .sb.c-open { background:#dfeaf8; color:#1f4f8f; } .sb.c-done { background:#dcf0e3; color:#1f6b3c; }
 @media (min-width: 900px) { #v-history > *, #v-counts > *, #v-jobs > * { max-width:none; } #v-jobs .stk-bar { margin-top:14px; } .stk .slipgrid { margin-top:2px; } }
+.lines.tl { margin-top:6px; padding-top:6px; border-top:1px dashed var(--line, #d8ddd8); }

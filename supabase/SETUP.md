@@ -50,3 +50,7 @@ It adds the Tools tab: tools with their own ID and barcode (T-0001), counted ite
 
 Run `supabase/007_access.sql` (needs `schema.sql` and `005_pack_slips.sql`; safe to run twice). It lets an Admin choose, per person, which tabs they see and which Dashboard view they get (Full, Slips & approvals, Stock & purchasing, Tool crib). It works for people not yet signed up too: the settings are applied when they sign up with their invited email.
 This hides things in the app. It does not change what the database lets an approved person read.
+
+## 008: tools on a pack slip (run after 005 and 006)
+
+Paste `008_slip_tools.sql` into the SQL Editor and Run. Then, when staging a slip, "Add a tool" checks each tool out to the job right away. The tools print on the pack slip and show on the slip card. When a cancel is signed off by a second manager, the material goes back to stock and the tools are returned automatically. If any tool is unavailable, the whole slip fails and nothing is taken.

@@ -30,6 +30,7 @@ async function loadSlips() {
 const slipOf = id => S.slips.find(s => s.id === id);
 const boxesOf = s => (S.boxes[s.id] || []).length;
 const waitOf = s => S.waiting.find(w => w.slip_id === s.id);
+const slipTools = s => (S.tco || []).filter(c => c.slip_id === s.id).map(c => ({ c, t: S.tools.find(t => t.id === c.tool_id) })).filter(x => x.t);
 const linesOf = s => S.scans.filter(x => x.reqId === s.req_id && x.delta < 0);
 
 // Re-check the waiting list every minute so reminders and escalations show up without a reload.
@@ -110,6 +111,7 @@ function slipCard(s, why) {
       <span class="badge ${BADGE[s.status]}">${STATUS[s.status]}</span></div>
     <div class="meta" style="margin-top:6px">Needed ${when(s.needed_by)} &middot; ${s.box_count} box${s.box_count === 1 ? "" : "es"}${s.truck_name ? " &middot; " + esc(s.truck_name) : ""}</div>
     ${lines.length ? `<div class="lines">${lines.map(l => `<div>${esc(l.name)} <b>${Math.abs(l.delta)} ${esc(l.unit)}</b></div>`).join("")}</div>` : ""}
+    ${slipTools(s).length ? `<div class="lines tl"><div class="meta" style="margin:0 0 2px">Tools</div>${slipTools(s).map(({ c, t }) => `<div>${esc(t.name)} <span class="meta">${esc(t.code)}</span>${c.qty > 1 ? ` <b>&times;${c.qty}</b>` : ""}${c.returned_at ? ' <span class="meta">&middot; returned</span>' : ""}</div>`).join("")}</div>` : ""}
     ${s.site_notes ? `<div class="meta">Site notes: ${esc(s.site_notes)}</div>` : ""}
     ${s.status === "approved" ? `<div class="bar"><i style="width:${Math.round(100 * n / s.box_count)}%"></i></div><div class="meta">${n} of ${s.box_count} boxes scanned${n > 0 && n < s.box_count ? " · incomplete" : ""}</div>` : ""}
     ${s.status === "rejected" ? `<div class="note bad">${esc(reasonLine(s))}<br><small>by ${esc(s.rejected_by_name)} &middot; material stays held</small></div>` : ""}
@@ -167,7 +169,7 @@ Object.assign(A, {
   cancelDecision: d => {
     const s = getSlip(d.id);
     modal(`<h3>Cancel ${esc(s.slip_no)}?</h3>${slipHead(s)}<div class="note bad">${esc(s.cancel_requested_by_name)}: ${esc(s.cancel_reason)}</div>
-      <p class="meta">Signing off puts ${linesOf(s).length || "all"} line(s) back into stock right away.</p>
+      <p class="meta">Signing off puts ${linesOf(s).length || "all"} line(s) back into stock${slipTools(s).filter(x => !x.c.returned_at).length ? " and returns " + slipTools(s).filter(x => !x.c.returned_at).length + " tool(s)" : ""} right away.</p>
       <label>Note (for declining)<input name="note"></label><div class="err"></div>
       <div class="row"><button type="submit" class="btn dark" name="go" value="yes">Sign off &amp; return to stock</button><button type="button" class="btn light" data-act="declineCancel" data-id="${s.id}">Decline</button></div>`,
       async () => { await rpc("approve_cancel", { p_slip: s.id }); await after("Cancelled. Material is back in stock."); });
@@ -240,6 +242,7 @@ async function slipSheet(s) {
       <tr><th>Boxes</th><td>${s.box_count}</td><th>Staged by</th><td>${esc(s.staged_by_name)}</td></tr>
       <tr><th>Approved by</th><td>${esc(s.approved_by_name || "")}</td><th>Approved</th><td>${s.approved_at ? when(s.approved_at) : ""}</td></tr></table>
     <table class="ps-l"><tr><th>Code</th><th>Material</th><th>Qty</th></tr>${lines.map(l => `<tr><td>${esc(l.code)}</td><td>${esc(l.name)}</td><td>${Math.abs(l.delta)} ${esc(l.unit)}</td></tr>`).join("")}</table>
+    ${slipTools(s).length ? `<table class="ps-l"><tr><th>Tool ID</th><th>Tool</th><th>Qty</th></tr>${slipTools(s).map(({ c, t }) => `<tr><td>${esc(t.code)}</td><td>${esc(t.name)}${t.serial_no ? " &middot; S/N " + esc(t.serial_no) : ""}</td><td>${c.qty}</td></tr>`).join("")}</table><p class="ps-n">Tools stay checked out to ${esc(s.job)} until they are scanned back in.</p>` : ""}
     ${s.note ? `<p class="ps-n">Note: ${esc(s.note)}</p>` : ""}
     <p class="ps-n">Samsara: type ${esc(s.slip_no)} into the stop notes.</p></div>`;
 }
