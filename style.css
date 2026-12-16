@@ -52,7 +52,7 @@ label input { margin-top:5px; }
 /* camera */
 .cam { position:relative; margin-top:14px; border-radius:18px; overflow:hidden; background:#1f2723; width:100%; box-sizing:border-box; height:min(72vw, 400px); display:flex; align-items:center; justify-content:center; }
 .cam video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:none; }
-.cam.live video { display:block; }
+.cam.camon video { display:block; }
 .frame i { position:absolute; width:34px; height:34px; border:3px solid rgba(255,255,255,.9); }
 .frame i:nth-child(1) { top:16%; left:10%; border-right:0; border-bottom:0; border-top-left-radius:10px; }
 .frame i:nth-child(2) { top:16%; right:10%; border-left:0; border-bottom:0; border-top-right-radius:10px; }
@@ -61,9 +61,9 @@ label input { margin-top:5px; }
 .camInner { position:relative; text-align:center; color:#fff; padding:0 18px; }
 .camInner .big { width:38px; height:38px; opacity:.9; }
 .camInner p { margin:8px 0 14px; font-size:15px; }
-.cam.live .camInner { display:none; }
+.cam.camon .camInner { display:none; }
 .stop { position:absolute; right:12px; bottom:12px; display:none; border:0; border-radius:10px; background:rgba(0,0,0,.6); color:#fff; padding:10px 16px; font:600 15px Inter, sans-serif; }
-.cam.live .stop { display:block; }
+.cam.camon .stop { display:block; }
 
 /* cards + lists */
 .card { background:var(--card); border-radius:var(--r); padding:16px; margin-top:14px; box-shadow:0 1px 2px rgba(20,30,25,.06); }
