@@ -641,7 +641,27 @@ function renderTeam() {
 // ---------- profile ----------
 function profile() {
   modal(`<h3>${esc(S.me.name)}</h3><p class="meta">${esc(S.me.email)}</p><p style="margin-top:10px"><span class="role">${esc(role())}</span></p><p class="meta" style="margin-top:10px">${ROLE_NOTE[role()]}</p>
+    <button type="button" class="btn light block" style="margin-top:14px" data-act="pwForm">Change password</button>
     <div class="row"><button type="button" class="btn light" data-act="mclose">Close</button><button type="button" class="btn dark" data-act="signOut">Sign out</button></div>`);
+}
+function passwordForm() {
+  modal(`<h3>Change password</h3><p class="meta">${esc(S.me.email)}</p>
+    <label>Current password<input name="cur" type="password" autocomplete="current-password" required></label>
+    <label>New password (8 or more characters)<input name="p1" type="password" minlength="8" autocomplete="new-password" required></label>
+    <label>Type the new password again<input name="p2" type="password" minlength="8" autocomplete="new-password" required></label>
+    <div class="err"></div>
+    <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Save password</button></div>`,
+    async (fd, f) => {
+      const cur = fd.get("cur"), p1 = fd.get("p1"), p2 = fd.get("p2");
+      if (p1.length < 8) return mErr(f, "Use at least 8 characters.");
+      if (p1 !== p2) return mErr(f, "The two new passwords don't match.");
+      if (p1 === cur) return mErr(f, "Choose a password different from the current one.");
+      const chk = await sb.auth.signInWithPassword({ email: S.me.email, password: cur });
+      if (chk.error) return mErr(f, "The current password isn't right.");
+      const { error } = await sb.auth.updateUser({ password: p1 });
+      if (error) return mErr(f, friendly(error));
+      closeModal(); toast("Password changed.");
+    });
 }
 
 // ---------- events ----------
@@ -808,6 +828,7 @@ const A = {
   },
   cancelInvite: async d => { await rpc("cancel_invite", { p_email: d.email }); await loadAll(); renderTeam(); toast("Cancelled."); },
   editMe: profile,
+  pwForm: passwordForm,
   signOut,
   mclose: closeModal,
 };
