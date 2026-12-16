@@ -46,7 +46,7 @@ function toastUndo(msg, fn) {
   t.className = ""; t.innerHTML = `<span>${esc(msg)}</span><button data-act="runUndo">Undo</button>`; t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; undoFn = null; }, 15000);
 }
-const waitText = w => (w.level >= 2 ? "Escalated to Admin" : w.level === 1 ? "Reminder" : "Waiting") + ` · ${w.waiting_minutes} min`;
+const waitText = w => (w.level >= 2 ? "Escalated to Admin" : w.level === 1 ? "Reminder" : "Waiting") + ` · ${fmtMin(w.waiting_minutes)}`;
 const reasonLine = s => `${REASONS[s.reject_reason] || s.reject_reason}${s.reject_note ? ": " + s.reject_note : ""}`;
 
 // ---------- JOBS tab = slips ----------
@@ -333,8 +333,8 @@ function spark(vals, w = 120, h = 34) {
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="${d} L${e[0]} ${h} L4 ${h} Z" class="sp-a"/><path d="${d}" class="sp-l"/><circle cx="${e[0]}" cy="${e[1]}" r="4" class="sp-d"/></svg>`;
 }
 function dayChart(days) {
-  const W = 620, H = 220, L = 30, B = 28, T = 14, pw = W - L - 8, ph = H - B - T, max = Math.max(4, ...days.map(d => d.n)), top = Math.ceil(max / 4) * 4;
-  const bw = Math.min(24, pw / days.length - 10), step = pw / days.length, peak = days.reduce((a, d) => (d.n > a.n ? d : a), days[0]);
+  const cp = !isDesk(), W = cp ? 340 : 620, H = cp ? 200 : 220, L = cp ? 24 : 30, B = 28, T = 14, pw = W - L - 8, ph = H - B - T, max = Math.max(4, ...days.map(d => d.n)), top = Math.ceil(max / 4) * 4;
+  const bw = Math.min(24, pw / days.length - (cp ? 5 : 10)), step = pw / days.length, peak = days.reduce((a, d) => (d.n > a.n ? d : a), days[0]);
   const grid = [0, 1, 2, 3, 4].map(i => { const y = T + ph - (i / 4) * ph; return `<line x1="${L}" x2="${W - 8}" y1="${y}" y2="${y}" class="gl"/><text x="${L - 8}" y="${y + 4}" class="ax" text-anchor="end">${Math.round(top * i / 4)}</text>`; }).join("");
   const bars = days.map((d, i) => {
     const x = L + i * step + (step - bw) / 2, h = (d.n / top) * ph, y = T + ph - h, isToday = i === days.length - 1;
@@ -419,7 +419,7 @@ function renderDash() {
       <div class="dhead"><div><div class="eyebrow">${esc(loc)}</div><h2>Operations overview</h2><p class="sub">${new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })} &middot; <span class="live"></span>Live</p></div>
         ${S.locs.length > 1 ? `<button class="btn light sm" data-act="dashScope">${dashAll ? "Just " + esc(curName()) : "All locations"}</button>` : ""}</div>
 
-      <div class="kp5" style="grid-template-columns:repeat(var(--kn),1fr);--kn:${Math.min(5, Math.max(1, cards.length))}">${cards.join("")}</div>
+      <div class="kp5" style="--kn:${Math.min(5, Math.max(1, cards.length))}">${cards.join("")}</div>
 
       <div class="dgrid">${pans.join("")}</div></div>`;
   };
