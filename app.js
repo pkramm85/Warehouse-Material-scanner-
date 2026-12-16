@@ -343,6 +343,7 @@ function onRead(text) {
 
 // ---------- STOCK ----------
 function renderStock() {
+  if (isDesk()) return renderStockDesk();
   const all = Object.values(S.materials);
   const low = all.filter(m => state(m) === "low").length, out = all.filter(m => state(m) === "out").length;
   const q = stockQ.toLowerCase();

@@ -315,3 +315,41 @@ label select { margin-top:6px; }
 .dash svg.donut circle { stroke-linecap:butt; }
 .dgrid { align-items:start; }
 @media (min-width: 900px) { main:has(#v-dash.active), #locBar:has(+ #v-dash.active) { max-width:1320px; } #v-dash { max-width:1320px; } }
+
+/* ---------- stock: desktop data table ---------- */
+@media (min-width: 900px) {
+  #v-stock { max-width:none !important; }
+  #v-stock > * { max-width:none; }
+}
+.stk .dhead h2 { font:700 30px/1.1 Barlow,Inter,sans-serif; letter-spacing:-.01em; margin:2px 0 0; }
+.stk .dhead .sub { margin:6px 0 0; } .stk .eyebrow { font:600 12px Inter,sans-serif; letter-spacing:.12em; text-transform:uppercase; color:var(--brand); }
+.stk .dhead { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:16px; }
+.stk-bar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:12px; flex-wrap:wrap; }
+.stk-q { position:relative; flex:1; min-width:260px; max-width:460px; }
+.stk-q svg { position:absolute; left:12px; top:50%; width:18px; height:18px; transform:translateY(-50%); stroke:#7b887f; stroke-width:2; fill:none; }
+.stk-q input { width:100%; padding:11px 14px 11px 38px; border:1px solid #d5dbd7; border-radius:10px; background:#fff; font:500 14.5px Inter,sans-serif; box-shadow:0 1px 2px rgba(16,40,28,.04); }
+.stk-q input:focus { outline:2px solid rgba(39,87,58,.35); border-color:var(--brand); }
+.stk-chips { display:flex; gap:6px; background:#e3e8e4; padding:4px; border-radius:11px; }
+.sch { border:0; background:transparent; padding:7px 14px; border-radius:8px; font:600 13.5px Inter,sans-serif; color:#4d5b53; cursor:pointer; display:flex; gap:8px; align-items:center; }
+.sch b { font-weight:600; font-size:12px; color:#7b887f; }
+.sch.on { background:#fff; color:#1c2a24; box-shadow:0 1px 3px rgba(16,40,28,.15); }
+.sch.c-low.on b { color:#8a6a12; } .sch.c-out.on b { color:#b3261e; }
+.stk-card { background:#fff; border-radius:16px; box-shadow:0 1px 2px rgba(16,40,28,.06),0 6px 18px rgba(16,40,28,.05); overflow:hidden; }
+.stk-scroll { max-height:calc(100vh - 290px); overflow:auto; }
+.stk-t { width:100%; border-collapse:separate; border-spacing:0; font:14px Inter,sans-serif; }
+.stk-t th { position:sticky; top:0; z-index:2; background:#f6f8f6; text-align:left; font:600 12px Inter,sans-serif; letter-spacing:.06em; text-transform:uppercase; color:#66746c; padding:11px 16px; border-bottom:1px solid #e3e8e4; cursor:pointer; user-select:none; white-space:nowrap; }
+.stk-t th.on { color:#1c2a24; } .stk-t th i { font-style:normal; font-size:9px; margin-left:6px; color:var(--brand); }
+.stk-t th.r, .stk-t td.r { text-align:right; }
+.stk-t td { padding:11px 16px; border-bottom:1px solid #eef1ee; vertical-align:middle; }
+.stk-t tbody tr:hover { background:#f7faf8; }
+.stk-t .nm { font-weight:600; color:#1c2a24; max-width:520px; } .stk-t .cd { font:12px ui-monospace,Menlo,Consolas,monospace; color:#7b887f; margin-top:2px; }
+.stk-t .u { color:#8a968f; font-size:12.5px; } .stk-t .q { font:700 16px Barlow,Inter,sans-serif; } .stk-t .q.out { color:#b3261e; } .stk-t .q.low { color:#8a6a12; }
+.sb { display:inline-flex; align-items:center; gap:6px; font:600 12.5px Inter,sans-serif; padding:3px 10px; border-radius:999px; background:#dcf0e3; color:#1f6b3c; }
+.sb::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.sb.low { background:var(--lowbg); color:var(--low); } .sb.out { background:var(--outbg); color:var(--outink); }
+.ta { white-space:nowrap; text-align:right; width:1%; }
+.ta button { border:0; background:transparent; width:30px; height:30px; border-radius:8px; cursor:pointer; opacity:.35; padding:0; }
+.stk-t tr:hover .ta button { opacity:1; } .ta button:hover { background:#e8ece9; } .ta button.del:hover { background:var(--outbg); }
+.ta svg { width:17px; height:17px; stroke:#46554c; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; } .ta .del svg { stroke:var(--outink); }
+.stk-foot { display:flex; justify-content:space-between; align-items:center; padding:10px 16px; border-top:1px solid #e3e8e4; font-size:13px; color:#66746c; background:#fafbfa; }
+.sb { white-space:nowrap; } .sch { align-items:center; line-height:1; height:32px; } .sch b { line-height:1; }
