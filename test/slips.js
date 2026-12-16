@@ -58,12 +58,27 @@ function renderJobs() {
   const rows = S.slips.filter(s => f(s) && (!q || [s.job, s.slip_no, s.foreman, s.address].join(" ").toLowerCase().includes(q)));
   const waiting = S.waiting.length ? `<div class="card wait-card"><h3>Waiting on you</h3><p class="meta">${S.waiting.length} item${S.waiting.length === 1 ? "" : "s"} need${S.waiting.length === 1 ? "s" : ""} an answer.</p>
     ${S.waiting.map(w => `<div class="item"><div><div class="nm">${esc(w.slip_no)} &middot; ${esc(w.job)}</div><div class="meta">${esc(w.action)} &middot; ${esc(waitText(w))}</div></div><span class="badge ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : ""}">${w.level >= 2 ? "Escalated" : w.level === 1 ? "Overdue" : "New"}</span></div>`).join("")}</div>` : "";
-  $("#v-jobs").innerHTML = `<h2 class="first">Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then the boxes are scanned onto the truck.</p>
+  const FILTERS = [["open", "Open"], ["staged", "Staged"], ["approved", "Approved"], ["rejected", "Problems"], ["loaded", "Loaded"], ["all", "All"]];
+  const cnt = { open: 0, staged: 0, approved: 0, problems: 0 };
+  S.slips.forEach(x => { if (x.status === "staged") cnt.staged++; if (x.status === "approved") cnt.approved++; if (x.status === "rejected" || x.status === "cancel_requested") cnt.problems++; if (OPEN.includes(x.status) || (x.status === "loaded" && x.override_state === "pending")) cnt.open++; });
+  const grid = `<div class="slipgrid">${rows.length ? rows.map(s => slipCard(s)).join("") : `<div class="empty"><b>${slipFilter === "open" ? "Nothing open" : "No slips here"}</b>Use Stage a slip to take material out against a job number like C-230545.</div>`}</div>`;
+  if (isDesk()) {
+    const kc = (cls, l, v, sub, k) => `<div class="kc ${cls}" data-act="sf" data-k="${k}" style="cursor:pointer"><div class="kl">${l}</div><div class="kv">${v}</div><div class="ksub">${sub}</div></div>`;
+    $("#v-jobs").innerHTML = `<div class="stk"><div class="dhead"><div><div class="eyebrow">${esc(curName())}</div><h2>Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then the boxes are scanned onto the truck.</p></div>
+        <div class="row"><button class="btn light sm" data-act="rqNew" data-k="return">Return from job</button><button class="btn dark sm" data-act="rqNew" data-k="issue">+ Stage a slip</button></div></div>
+      <div class="kp5" style="--kn:4">${kc("", "Open slips", cnt.open, "staged, approved or in review", "open")}${kc(cnt.staged ? "warn" : "", "Needs approval", cnt.staged, "staged, waiting on a manager", "staged")}${kc("", "Ready to load", cnt.approved, "approved, on the dock", "approved")}${kc(cnt.problems ? "crit" : "", "Problems", cnt.problems, "rejected or cancel waiting", "rejected")}</div>
+      <div style="margin-top:14px">${waiting}</div>
+      <div class="stk-bar"><div class="stk-q"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="jobQ" placeholder="Search job, slip, foreman or address" value="${esc(jobQ)}" autocomplete="off"></div>
+        <div class="stk-chips">${FILTERS.map(([k, l]) => `<button class="sch ${slipFilter === k ? "on" : ""}" data-act="sf" data-k="${k}">${l}</button>`).join("")}</div></div>
+      ${grid}</div>`;
+  } else {
+    $("#v-jobs").innerHTML = `<h2 class="first">Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then the boxes are scanned onto the truck.</p>
     <div class="row"><button class="btn dark grow" data-act="rqNew" data-k="issue">Stage a slip</button><button class="btn light grow" data-act="rqNew" data-k="return">Return from job</button></div>
     ${waiting}
-    <div class="fchips">${[["open", "Open"], ["staged", "Staged"], ["approved", "Approved"], ["rejected", "Problems"], ["loaded", "Loaded"], ["all", "All"]].map(([k, l]) => `<button data-act="sf" data-k="${k}" class="${slipFilter === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div class="fchips">${FILTERS.map(([k, l]) => `<button data-act="sf" data-k="${k}" class="${slipFilter === k ? "on" : ""}">${l}</button>`).join("")}</div>
     <input id="jobQ" style="margin-top:12px" placeholder="Search job, slip, foreman or address" value="${esc(jobQ)}">
-    <div class="slipgrid">${rows.length ? rows.map(s => slipCard(s)).join("") : `<div class="empty"><b>${slipFilter === "open" ? "Nothing open" : "No slips here"}</b>Use Stage a slip to take material out against a job number like C-230545.</div>`}</div>`;
+    ${grid}`;
+  }
   $("#jobQ").oninput = e => { jobQ = e.target.value; const p = e.target.selectionStart; renderJobs(); const i = $("#jobQ"); i.focus(); i.setSelectionRange(p, p); };
 }
 

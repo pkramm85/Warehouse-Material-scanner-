@@ -404,3 +404,7 @@ label select { margin-top:6px; }
   .lr { flex-direction:column; align-items:stretch; gap:6px; }
   .lr .lq { display:flex; align-items:center; gap:10px; width:100%; } .lr .lq .meter { flex:1; width:auto; }
 }
+
+.sb.h-in { background:#dcf0e3; color:#1f6b3c; } .sb.h-out { background:#fbe9e6; color:#a5302a; } .sb.h-transfer { background:#dfeaf8; color:#1f4f8f; } .sb.h-fix { background:var(--lowbg); color:var(--low); }
+.sb.c-review { background:var(--lowbg); color:var(--low); } .sb.c-open { background:#dfeaf8; color:#1f4f8f; } .sb.c-done { background:#dcf0e3; color:#1f6b3c; }
+@media (min-width: 900px) { #v-history > *, #v-counts > *, #v-jobs > * { max-width:none; } #v-jobs .stk-bar { margin-top:14px; } .stk .slipgrid { margin-top:2px; } }
