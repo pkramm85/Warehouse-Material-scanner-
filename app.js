@@ -25,11 +25,13 @@ let sb = null;
 const role = () => S.me?.role;
 const isManager = () => role() === "manager" || role() === "admin";
 const isAdmin = () => role() === "admin";
-const canDash = () => isAdmin() || !!S.me?.dash;
+const tabOK = t => isAdmin() || !S.me?.tabs || S.me.tabs.includes(t);
+const canDash = () => isAdmin() || (S.me?.tabs ? S.me.tabs.includes("dash") : !!S.me?.dash);
+const canTab = t => (t === "dash" ? canDash() : t === "tools" ? S.toolsOn && tabOK(t) : tabOK(t));
 // Computers get the office layout: no Scan tab, and Load is a read-only board.
 const deskMQ = window.matchMedia("(min-width: 900px)");
 const isDesk = () => deskMQ.matches;
-const homeTab = () => (isDesk() ? (canDash() ? "dash" : "jobs") : "scan");
+const homeTab = () => (isDesk() ? ["dash", "jobs", "stock", "tools", "load", "history", "counts"] : ["scan", "stock", "jobs", "tools", "load", "history", "counts"]).find(canTab) || "help";
 const unit = m => m.unit || "pcs";
 const state = m => (m.qty <= 0 ? "out" : m.min > 0 && m.qty <= m.min ? "low" : "ok");
 const mapScan = r => ({ reqId: r.req_id, other: r.other_location, loc: r.location_name, id: r.id, ts: Date.parse(r.ts), user: r.user_name, userId: r.user_id, code: r.code, name: r.name, unit: r.unit, type: r.type, delta: r.delta, after: r.after_qty, job: r.job, note: r.note });
@@ -202,7 +204,7 @@ async function enter() {
   if (!user) return authScreen("in");
   const { data: p, error } = await sb.from("profiles").select("*").eq("id", user.id).single();
   if (error || !p) { authScreen("in", "Couldn't load your account. Try signing in again."); return; }
-  S.me = { id: p.id, name: p.name, email: p.email, role: p.active ? p.role : "pending", off: !p.active, dash: !!p.can_dashboard };
+  S.me = { id: p.id, name: p.name, email: p.email, role: p.active ? p.role : "pending", off: !p.active, dash: !!p.can_dashboard, tabs: p.tabs || null, view: p.dash_view || "full" };
   if (S.me.role === "pending") return pendingScreen(S.me.off ? "off" : "pending");
   try { await loadAll(); } catch (e) { return authScreen("in", friendly(e)); }
   if (!S.cur && !isAdmin()) return pendingScreen("noloc");
@@ -233,9 +235,8 @@ function refresh(opts = {}) {
   $("#jobs").innerHTML = [...new Set([...Object.keys(S.jobSites), ...S.scans.map(s => s.job).filter(Boolean)])].slice(0, 60).map(j => `<option value="${esc(j)}">`).join("");
   if (opts.quiet && tab === "counts" && openCount && S.detail?.status === "open") return; // don't wipe numbers being typed
   if (opts.quiet && document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && ["stock", "history", "team", "jobs", "load"].includes(tab)) return;
-  $$(".tabs [data-t=dash]").forEach(b => (b.hidden = !canDash()));
-  $$(".tabs [data-t=tools]").forEach(b => (b.hidden = !S.toolsOn));
-  if (tab === "dash" && !canDash()) { tab = "scan"; }
+  $$(".tabs button[data-t]").forEach(b => { if (!["team", "help"].includes(b.dataset.t)) b.hidden = !canTab(b.dataset.t); });
+  if (!["team", "help"].includes(tab) && !canTab(tab)) { tab = homeTab(); $$(".view").forEach(x => x.classList.toggle("active", x.id === "v-" + tab)); $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === tab)); }
   ({ scan: renderScan, dash: renderDash, load: renderLoad, jobs: renderJobs, tools: renderTools, stock: renderStock, history: renderHistory, counts: renderCounts, team: renderTeam, help() {} })[tab]();
 }
 
@@ -635,7 +636,7 @@ function renderTeam() {
     ${S.invites.length ? `<p class="sub" style="margin-top:12px">Approved, waiting for them to sign up</p>${S.invites.map(v => `<div class="item"><div><div class="nm">${esc(v.name)} <span class="role">${esc(v.role)}</span></div><div class="meta">${esc(v.email)}</div><div class="meta">${locLine(v.location_ids)}</div></div><button class="btn light sm" data-act="cancelInvite" data-email="${esc(v.email)}">Cancel</button></div>`).join("")}<p class="sub" style="margin-top:12px">People with accounts</p>` : ""}
     ${sorted.map(p => `<div class="item"><div><div class="nm">${esc(p.name)} ${p.role === "pending" ? '<span class="role pending">Needs approval</span>' : ""}${p.active ? "" : ' <span class="role pending">Off</span>'}</div><div class="meta">${esc(p.email)}</div>
       <div class="meta">${p.role === "admin" ? "All locations" : p.role === "pending" ? "No access yet" : locLine(S.uloc[p.id])}</div></div>
-      ${p.id === S.me.id ? '<span class="role">You</span>' : `<div style="text-align:right">${p.can_dashboard ? '<span class="role">Dashboard</span> ' : ""}<span class="role${p.role === "pending" ? " pending" : ""}">${p.role === "pending" ? "No access" : esc(p.role)}</span><div style="margin-top:8px"><button class="btn light sm" data-act="personForm" data-id="${p.id}">Manage</button></div></div>`}</div>`).join("")}${teamExtras()}`;
+      ${p.id === S.me.id ? '<span class="role">You</span>' : `<div style="text-align:right">${p.tabs ? '<span class="role">Custom tabs</span> ' : p.can_dashboard ? '<span class="role">Dashboard</span> ' : ""}<span class="role${p.role === "pending" ? " pending" : ""}">${p.role === "pending" ? "No access" : esc(p.role)}</span><div style="margin-top:8px"><button class="btn light sm" data-act="personForm" data-id="${p.id}">Manage</button></div></div>`}</div>`).join("")}${teamExtras()}`;
 }
 
 // ---------- profile ----------
@@ -786,6 +787,8 @@ const A = {
   },
   personForm: d => {
     const p = d.id ? S.team.find(x => x.id === d.id) : null, have = p ? S.uloc[p.id] || [] : [];
+    const TAB_LIST = [["dash", "Dashboard"], ["scan", "Scan"], ["stock", "Stock"], ["jobs", "Jobs"], ["tools", "Tools"], ["load", "Load"], ["history", "History"], ["counts", "Counts"]];
+    const cust = !!(p && (p.tabs || p.can_dashboard)), curTabs = p ? (p.tabs || ["scan", "stock", "jobs", "tools", "load", "history", "counts", ...(p.can_dashboard ? ["dash"] : [])]) : ["scan", "stock", "jobs", "tools", "load", "history", "counts"], curView = p?.dash_view || "full";
     const roleOpts = r => (p ? ["pending", "warehouse", "manager", "admin"] : ["warehouse", "manager", "admin"]).map(x => `<option value="${x}" ${r === x ? "selected" : ""}>${x === "pending" ? "No access" : x[0].toUpperCase() + x.slice(1)}</option>`).join("");
     const f = modal(`<h3>${p ? "Manage " + esc(p.name) : "Add a person"}</h3>
       <p class="meta">${p ? esc(p.email) : "Enter their work email. When they sign up with it, they get this role and these locations right away."}</p>
@@ -795,29 +798,43 @@ const A = {
       <label>Locations they can work in (admins always see all)</label>
       <div class="pick" style="max-height:none">${S.allLocs.filter(l => l.active).map(l => `<label><input type="checkbox" name="l" value="${l.id}" ${have.includes(l.id) ? "checked" : ""}>${esc(l.name)}</label>`).join("")}</div>
       ${p ? `<label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" name="on" style="width:auto;min-height:0" ${p.active ? "checked" : ""}> Account is on (uncheck to switch off without deleting)</label>` : ""}
-      <label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" name="dash" style="width:auto;min-height:0" ${p?.can_dashboard ? "checked" : ""}> Can see the Dashboard (admins always can)</label>
+      <div id="accBox"><label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" name="cust" style="width:auto;min-height:0" ${cust ? "checked" : ""}> Choose which tabs this person sees</label>
+        <p class="meta" style="margin:4px 0 0">Off = the role's usual tabs (everything except the Dashboard). Team and Help are separate.</p>
+        <div class="pick" id="accTabs" style="max-height:none;${cust ? "" : "opacity:.45"}">${TAB_LIST.map(([k, n]) => `<label><input type="checkbox" name="tab" value="${k}" ${curTabs.includes(k) ? "checked" : ""} ${cust ? "" : "disabled"}>${n}</label>`).join("")}</div>
+        <label id="accView" style="${cust && curTabs.includes("dash") ? "" : "display:none"}">Dashboard view<select name="view">${Object.entries(DASH_VIEWS).map(([k, v]) => `<option value="${k}" ${curView === k ? "selected" : ""}>${v.name}: ${v.note}</option>`).join("")}</select></label></div>
       <div class="err"></div>
       <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Save</button></div>
       ${p ? `<button type="button" class="btn danger block" style="margin-top:12px" data-act="removePerson" data-id="${p.id}">Remove this person</button>` : ""}`, async fd => {
       const name = (fd.get("name") || "").trim(), r = fd.get("role"), locs = fd.getAll("l");
+      const wantTabs = r !== "admin" && fd.get("cust") ? fd.getAll("tab") : null, wantView = wantTabs && wantTabs.includes("dash") ? fd.get("view") : "full";
+      if (wantTabs && !wantTabs.length) return mErr(f, "Tick at least one tab, or turn off the custom tabs.");
       if (!name) return mErr(f, "Enter a name.");
-      if (!p) { await rpc("invite_person", { p_email: (fd.get("email") || "").trim(), p_name: name, p_role: r, p_locations: locs }); toast("Approved. Ask them to sign up with that email."); }
+      if (!p) { const em = (fd.get("email") || "").trim(); await rpc("invite_person", { p_email: em, p_name: name, p_role: r, p_locations: locs }); if (wantTabs) await rpc("set_invite_access", { p_email: em, p_tabs: wantTabs, p_view: wantView }); toast("Approved. Ask them to sign up with that email."); }
       else {
-        const before = { name: p.name, role: p.role, active: p.active, locs: [...have], dash: !!p.can_dashboard };
+        const before = { name: p.name, role: p.role, active: p.active, locs: [...have], dash: !!p.can_dashboard, tabs: p.tabs || null, view: p.dash_view || "full" };
         if (name !== p.name) await rpc("rename_person", { p_user: p.id, p_name: name });
         await rpc("set_role", { p_user: p.id, p_role: r, p_active: !!fd.get("on") });
         await rpc("set_user_locations", { p_user: p.id, p_locations: locs });
-        await rpc("set_dashboard_access", { p_user: p.id, p_on: !!fd.get("dash") });
+        await rpc("set_access", { p_user: p.id, p_tabs: wantTabs, p_view: wantView });
+        if (!wantTabs) await rpc("set_dashboard_access", { p_user: p.id, p_on: false });
         toastUndo(`Saved ${name}.`, async () => {
           if (before.name !== name) await rpc("rename_person", { p_user: p.id, p_name: before.name });
           await rpc("set_role", { p_user: p.id, p_role: before.role, p_active: before.active });
           await rpc("set_user_locations", { p_user: p.id, p_locations: before.locs });
+          await rpc("set_access", { p_user: p.id, p_tabs: before.tabs, p_view: before.view });
           await rpc("set_dashboard_access", { p_user: p.id, p_on: before.dash });
           await loadAll(); renderTeam(); toast("Change undone.");
         });
       }
       await loadAll(); closeModal(); renderTeam();
     });
+    const sync = () => {
+      const on = f.elements.cust.checked, adm = f.elements.role.value === "admin";
+      $("#accBox", f).style.display = adm ? "none" : "";
+      $$("#accTabs input", f).forEach(i => (i.disabled = !on)); $("#accTabs", f).style.opacity = on ? "" : ".45";
+      $("#accView", f).style.display = on && $$("#accTabs input", f).find(i => i.value === "dash").checked ? "" : "none";
+    };
+    f.addEventListener("change", sync); sync();
   },
   removePerson: d => {
     const p = S.team.find(x => x.id === d.id);

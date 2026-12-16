@@ -355,6 +355,27 @@ function donut(parts, total, centerTop, centerSub) {
 }
 const hbars = (rows, unitFn) => { const max = Math.max(1, ...rows.map(r => r.v)); return rows.map(r => `<div class="hb" data-tip="${esc(r.tip || "")}"><div class="hb-l">${esc(r.label)}<small>${esc(r.sub || "")}</small></div><div class="hb-t"><i style="width:${Math.max(3, 100 * r.v / max)}%;${r.color ? "background:" + r.color : ""}"></i></div><b>${unitFn ? unitFn(r.v) : num(r.v)}</b></div>`).join(""); };
 
+const DASH_VIEWS = {
+  full: { name: "Full dashboard", note: "Everything: slips, stock and tools", kpi: ["loaded", "appr", "ontime", "stock", "open"], pn: ["chart", "pipe", "health", "low", "issued", "wait", "feed"], tk: "panel" },
+  slips: { name: "Slips & approvals", note: "Slips, approvals, waiting items and activity", kpi: ["loaded", "appr", "ontime", "open"], pn: ["chart", "pipe", "wait", "feed"], tk: false },
+  stock: { name: "Stock & purchasing", note: "Stock health, running low, most issued and tools", kpi: ["stock", "mats", "mins"], pn: ["health", "low", "issued"], tk: "panel" },
+  crib: { name: "Tool crib", note: "Tools out, overdue, repair and service", kpi: [], pn: [], tk: "crib" },
+};
+const dashView = () => (isAdmin() ? "full" : DASH_VIEWS[S.me?.view] ? S.me.view : "full");
+function toolDash(mode) {
+  if (!mode || !S.toolsOn) return { kpi: [], pn: [] };
+  const rows = toolRows().filter(i => i.st !== "retired"), now = Date.now();
+  const out = rows.filter(i => i.outQ > 0), over = rows.filter(i => i.overdue), rep = rows.filter(i => i.st === "repair"), svc = rows.filter(i => i.svcDue);
+  const kc = (cls, l, v, sub) => `<div class="kc ${cls}"><div class="kl">${l}</div><div class="kv">${num(v)}</div><div class="ksub">${sub}</div></div>`;
+  const kpi = mode === "crib" ? [kc("", "Checked out", out.length, `of ${rows.length} tools`), kc(over.length ? "crit" : "", "Overdue", over.length, "past their due date"), kc(rep.length ? "warn" : "", "In repair", rep.length, "can't be checked out"), kc(svc.length ? "warn" : "", "Service due", svc.length, "within 14 days")] : [];
+  const list = [...out].sort((a, b) => (b.overdue - a.overdue) || (a.oldest - b.oldest)).slice(0, 7);
+  const cls = mode === "crib" ? "s6" : "s4";
+  const panel = `<section class="pn ${cls}"><header><h3>Tool crib</h3><span>${out.length} out &middot; ${over.length} overdue</span></header>
+    ${list.length ? list.map(i => `<div class="wr"><span class="dot ${i.overdue ? "bad" : "info"}"></span><div><b>${esc(i.t.name)}</b><small>${esc(whereOf(i))} &middot; out ${durTxt(now - i.oldest)}${i.overdue ? " &middot; overdue" : ""}</small></div></div>`).join("") : '<div class="empty">Nothing is checked out.</div>'}
+    ${rep.length || svc.length ? `<p class="note2">${rep.length} in repair &middot; ${svc.length} service due within 14 days</p>` : ""}</section>`;
+  const recent = mode === "crib" ? `<section class="pn s6"><header><h3>Recent checkouts</h3><span>Latest</span></header>${S.tco.slice(0, 8).map(c => { const t = toolById(c.tool_id); return `<div class="fr"><span class="dot info"></span><div><span class="ft"><b>${esc(c.out_by_name)}</b> took ${esc(t ? t.name : "a tool")} &rarr; ${esc(toWhere(c))}</span><small>${when(Date.parse(c.out_at))}</small></div></div>`; }).join("") || '<div class="empty">No checkouts yet.</div>'}</section>` : "";
+  return { kpi, pn: [panel, recent] };
+}
 function renderDash() {
   const v = $("#v-dash");
   const draw = () => {
@@ -365,37 +386,42 @@ function renderDash() {
     const spk = m.days.map(x => x.n), loc = dashAll ? "All locations" : curName();
     const probs = [["Rejected", sl.rejected], ["Cancels waiting", sl.cancel_waiting], ["Incomplete loads", sl.incomplete_loads], ["Overrides to approve", sl.overrides_waiting]];
     const funnel = hbars([{ label: "Staged", sub: "waiting for approval", v: sl.staged, color: "#d4a72c" }, { label: "Approved", sub: "ready to load", v: sl.approved, color: "#4a7fb5" }, { label: "Loaded today", sub: "out the door", v: sl.loaded_today, color: "#2f7d4f" }]);
+    const mins = Object.values(S.materials).filter(x => x.min > 0).length, mcount = Object.keys(S.materials).length;
+    const KC = {
+      mats: `<div class="kc"><div class="kl">Materials tracked</div><div class="kv">${num(d.materials)}</div><div class="ksub">${num(healthy)} healthy</div></div>`,
+      mins: `<div class="kc"><div class="kl">Restock levels set</div><div class="kv">${mcount ? Math.round(100 * mins / mcount) : 0}%</div><div class="ksub">${num(mins)} of ${num(mcount)} materials</div></div>`,
+      loaded: `<div class="kc"><div class="kl">Slips loaded <small>7 days</small></div><div class="kv">${num(m.thisW)}</div><div class="kf">${delta(m.thisW, m.prevW)} <span>vs previous 7 days</span></div>${spark(spk)}</div>`,
+      appr: `<div class="kc"><div class="kl">Approval time <small>average</small></div><div class="kv">${fmtMin(m.apprNow)}</div><div class="kf">${delta(m.apprNow, m.apprPrev, false)} <span>vs previous 7 days</span></div><div class="ksub">Staged to approved</div></div>`,
+      ontime: `<div class="kc"><div class="kl">On-time loads <small>14 days</small></div><div class="kv">${m.onTime == null ? "–" : m.onTime + "%"}</div><div class="kf"><span>Loaded by the needed-by time</span></div><div class="meter"><i style="width:${m.onTime || 0}%"></i></div></div>`,
+      stock: `<div class="kc ${d.out ? "crit" : d.low ? "warn" : ""}"><div class="kl">Stock alerts</div><div class="kv">${num(d.low + d.out)}</div><div class="kf"><span>${num(d.out)} out &middot; ${num(d.low)} low</span></div><div class="ksub">of ${num(d.materials)} materials</div></div>`,
+      open: `<div class="kc"><div class="kl">Open slips</div><div class="kv">${num(m.open)}</div><div class="kf"><span>${num(d.held_units)} units held</span></div><div class="ksub">Staged, approved or in review</div></div>`,
+    };
+    const PN = {
+      chart: `<section class="pn s8"><header><h3>Slips loaded per day</h3><span>Last 14 days</span></header>${dayChart(m.days)}</section>`,
+      pipe: `<section class="pn s4"><header><h3>Slip pipeline</h3><span>Right now</span></header>${funnel}
+          <div class="chips2">${probs.map(([l, n]) => `<button class="c2 ${n ? "on" : ""}" data-act="goSlips" data-k="${l === "Overrides to approve" ? "open" : l === "Incomplete loads" ? "approved" : "rejected"}"><b>${n}</b>${l}</button>`).join("")}</div></section>`,
+      health: `<section class="pn s4"><header><h3>Stock health</h3><span>${num(d.materials)} materials</span></header>
+          <div class="dwrap">${donut([{ n: healthy, color: "#2f7d4f", label: "Healthy" }, { n: d.low, color: "#d4a72c", label: "Low" }, { n: d.out, color: "#c8453f", label: "Out" }], Math.max(1, d.materials), pctHealthy + "%", "healthy")}
+          <ul class="lg"><li><i style="background:#2f7d4f"></i>Healthy <b>${num(healthy)}</b></li><li><i style="background:#d4a72c"></i>Low <b>${num(d.low)}</b></li><li><i style="background:#c8453f"></i>Out <b>${num(d.out)}</b></li></ul></div>
+          <p class="note2">Low means at or under its minimum. Set minimums on the Stock tab to sharpen this.</p></section>`,
+      low: `<section class="pn s4"><header><h3>Running low</h3><span>Lowest first</span></header>
+          ${d.low_list.length ? d.low_list.slice(0, 7).map(x => `<div class="lr"><div><b>${esc(x.name)}</b><small>${esc(x.code)}${dashAll ? " · " + esc(x.location) : ""}</small></div><div class="lq"><div class="meter sm ${x.qty <= 0 ? "r" : "a"}"><i style="width:${Math.min(100, Math.round(100 * Math.max(0, x.qty) / Math.max(1, x.min)))}%"></i></div><span>${num(x.qty)} / ${num(x.min)}</span></div></div>`).join("") : '<div class="empty">Nothing is running low. Minimums set on the Stock tab appear here.</div>'}</section>`,
+      issued: `<section class="pn s4"><header><h3>Most issued</h3><span>Last 30 days</span></header>
+          ${m.top.length ? hbars(m.top.map(t => ({ label: t.name, sub: t.code, v: t.n, tip: `${t.name}: ${num(t.n)} ${t.unit} issued` })), n => num(n)) : '<div class="empty">No issues in the last 30 days.</div>'}</section>`,
+      wait: `<section class="pn s6"><header><h3>Waiting on you</h3><span>${mg ? S.waiting.length + " open" : "Managers and Admins"}</span></header>
+          ${mg ? (S.waiting.length ? S.waiting.slice(0, 6).map(w => `<div class="wr"><span class="dot ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : "info"}"></span><div><b>${esc(w.slip_no)} &middot; ${esc(w.job)}</b><small>${esc(w.action)} &middot; ${esc(waitText(w))}</small></div><span class="badge ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : ""}">${w.level >= 2 ? "Escalated" : w.level === 1 ? "Overdue" : "New"}</span></div>`).join("") + `<button class="btn dark block" style="margin-top:12px" data-act="goSlips" data-k="open">Open slips</button>` : '<div class="empty">You are all caught up.</div>') : `<div class="empty">${d.waiting.total} item${d.waiting.total === 1 ? "" : "s"} waiting on managers${d.waiting.escalated ? ", " + d.waiting.escalated + " escalated" : ""}.</div>`}</section>`,
+      feed: `<section class="pn s6"><header><h3>Recent activity</h3><span>Latest</span></header>
+          ${m.feed.length ? `<div class="feed">${m.feed.map(f => `<div class="fr"><span class="dot ${f.kind}"></span><div><span class="ft">${f.who ? "<b>" + esc(f.who) + "</b> " : ""}${esc(f.text)}</span><small>${when(f.t)}</small></div></div>`).join("")}</div>` : '<div class="empty">Activity appears here as slips move.</div>'}</section>`,
+    };
+    const view = dashView(), VW = DASH_VIEWS[view], tk = toolDash(VW.tk);
+    const cards = [...VW.kpi.map(k => KC[k]), ...tk.kpi].filter(Boolean), pans = [...VW.pn.map(k => PN[k]), ...tk.pn].filter(Boolean);
     v.innerHTML = `<div class="dash">
       <div class="dhead"><div><div class="eyebrow">${esc(loc)}</div><h2>Operations overview</h2><p class="sub">${new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })} &middot; <span class="live"></span>Live</p></div>
         ${S.locs.length > 1 ? `<button class="btn light sm" data-act="dashScope">${dashAll ? "Just " + esc(curName()) : "All locations"}</button>` : ""}</div>
 
-      <div class="kp5">
-        <div class="kc"><div class="kl">Slips loaded <small>7 days</small></div><div class="kv">${num(m.thisW)}</div><div class="kf">${delta(m.thisW, m.prevW)} <span>vs previous 7 days</span></div>${spark(spk)}</div>
-        <div class="kc"><div class="kl">Approval time <small>average</small></div><div class="kv">${fmtMin(m.apprNow)}</div><div class="kf">${delta(m.apprNow, m.apprPrev, false)} <span>vs previous 7 days</span></div><div class="ksub">Staged to approved</div></div>
-        <div class="kc"><div class="kl">On-time loads <small>14 days</small></div><div class="kv">${m.onTime == null ? "–" : m.onTime + "%"}</div><div class="kf"><span>Loaded by the needed-by time</span></div><div class="meter"><i style="width:${m.onTime || 0}%"></i></div></div>
-        <div class="kc ${d.out ? "crit" : d.low ? "warn" : ""}"><div class="kl">Stock alerts</div><div class="kv">${num(d.low + d.out)}</div><div class="kf"><span>${num(d.out)} out &middot; ${num(d.low)} low</span></div><div class="ksub">of ${num(d.materials)} materials</div></div>
-        <div class="kc"><div class="kl">Open slips</div><div class="kv">${num(m.open)}</div><div class="kf"><span>${num(d.held_units)} units held</span></div><div class="ksub">Staged, approved or in review</div></div>
-      </div>
+      <div class="kp5" style="grid-template-columns:repeat(var(--kn),1fr);--kn:${Math.min(5, Math.max(1, cards.length))}">${cards.join("")}</div>
 
-      <div class="dgrid">
-        <section class="pn s8"><header><h3>Slips loaded per day</h3><span>Last 14 days</span></header>${dayChart(m.days)}</section>
-        <section class="pn s4"><header><h3>Slip pipeline</h3><span>Right now</span></header>${funnel}
-          <div class="chips2">${probs.map(([l, n]) => `<button class="c2 ${n ? "on" : ""}" data-act="goSlips" data-k="${l === "Overrides to approve" ? "open" : l === "Incomplete loads" ? "approved" : "rejected"}"><b>${n}</b>${l}</button>`).join("")}</div></section>
-
-        <section class="pn s4"><header><h3>Stock health</h3><span>${num(d.materials)} materials</span></header>
-          <div class="dwrap">${donut([{ n: healthy, color: "#2f7d4f", label: "Healthy" }, { n: d.low, color: "#d4a72c", label: "Low" }, { n: d.out, color: "#c8453f", label: "Out" }], Math.max(1, d.materials), pctHealthy + "%", "healthy")}
-          <ul class="lg"><li><i style="background:#2f7d4f"></i>Healthy <b>${num(healthy)}</b></li><li><i style="background:#d4a72c"></i>Low <b>${num(d.low)}</b></li><li><i style="background:#c8453f"></i>Out <b>${num(d.out)}</b></li></ul></div>
-          <p class="note2">Low means at or under its minimum. Set minimums on the Stock tab to sharpen this.</p></section>
-        <section class="pn s4"><header><h3>Running low</h3><span>Lowest first</span></header>
-          ${d.low_list.length ? d.low_list.slice(0, 7).map(x => `<div class="lr"><div><b>${esc(x.name)}</b><small>${esc(x.code)}${dashAll ? " · " + esc(x.location) : ""}</small></div><div class="lq"><div class="meter sm ${x.qty <= 0 ? "r" : "a"}"><i style="width:${Math.min(100, Math.round(100 * Math.max(0, x.qty) / Math.max(1, x.min)))}%"></i></div><span>${num(x.qty)} / ${num(x.min)}</span></div></div>`).join("") : '<div class="empty">Nothing is running low. Minimums set on the Stock tab appear here.</div>'}</section>
-        <section class="pn s4"><header><h3>Most issued</h3><span>Last 30 days</span></header>
-          ${m.top.length ? hbars(m.top.map(t => ({ label: t.name, sub: t.code, v: t.n, tip: `${t.name}: ${num(t.n)} ${t.unit} issued` })), n => num(n)) : '<div class="empty">No issues in the last 30 days.</div>'}</section>
-
-        <section class="pn s6"><header><h3>Waiting on you</h3><span>${mg ? S.waiting.length + " open" : "Managers and Admins"}</span></header>
-          ${mg ? (S.waiting.length ? S.waiting.slice(0, 6).map(w => `<div class="wr"><span class="dot ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : "info"}"></span><div><b>${esc(w.slip_no)} &middot; ${esc(w.job)}</b><small>${esc(w.action)} &middot; ${esc(waitText(w))}</small></div><span class="badge ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : ""}">${w.level >= 2 ? "Escalated" : w.level === 1 ? "Overdue" : "New"}</span></div>`).join("") + `<button class="btn dark block" style="margin-top:12px" data-act="goSlips" data-k="open">Open slips</button>` : '<div class="empty">You are all caught up.</div>') : `<div class="empty">${d.waiting.total} item${d.waiting.total === 1 ? "" : "s"} waiting on managers${d.waiting.escalated ? ", " + d.waiting.escalated + " escalated" : ""}.</div>`}</section>
-        <section class="pn s6"><header><h3>Recent activity</h3><span>Latest</span></header>
-          ${m.feed.length ? `<div class="feed">${m.feed.map(f => `<div class="fr"><span class="dot ${f.kind}"></span><div><span class="ft">${f.who ? "<b>" + esc(f.who) + "</b> " : ""}${esc(f.text)}</span><small>${when(f.t)}</small></div></div>`).join("")}</div>` : '<div class="empty">Activity appears here as slips move.</div>'}</section>
-      </div></div>`;
+      <div class="dgrid">${pans.join("")}</div></div>`;
   };
   draw();
   const seq = ++dashSeq;

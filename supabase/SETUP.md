@@ -45,3 +45,8 @@ It is safe to run twice. After it runs:
 
 Run `supabase/006_tools.sql` in the SQL Editor (open the file on GitHub, click Raw, Ctrl+A, Ctrl+C, paste, Run). It needs `schema.sql` and `005_pack_slips.sql` first. Safe to run twice.
 It adds the Tools tab: tools with their own ID and barcode (T-0001), counted items (ladders, cords), check-out to a job, truck or person, returns with a condition, service dates, and usage reports. Until it is run, the Tools tab stays hidden and nothing else changes.
+
+## Tab and Dashboard access (migration 007)
+
+Run `supabase/007_access.sql` (needs `schema.sql` and `005_pack_slips.sql`; safe to run twice). It lets an Admin choose, per person, which tabs they see and which Dashboard view they get (Full, Slips & approvals, Stock & purchasing, Tool crib). It works for people not yet signed up too: the settings are applied when they sign up with their invited email.
+This hides things in the app. It does not change what the database lets an approved person read.

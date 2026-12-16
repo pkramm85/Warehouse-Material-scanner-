@@ -385,3 +385,5 @@ label select { margin-top:6px; }
 .tk-f label { display:block; margin-top:12px; } .tk-f select, .tk-f input { width:100%; }
 .tl-n { font:800 34pt/1.05 Barlow,Arial,sans-serif; margin:.1in 0; }
 .tk-seg { grid-template-columns:repeat(3,1fr); } .tk-seg button { min-height:44px; font-size:16px; } .tk-seg button.on { background:var(--brand); }
+.dgrid { grid-auto-flow:dense; }
+.tabs button[hidden] { display:none !important; }
