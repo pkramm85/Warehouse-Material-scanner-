@@ -324,9 +324,17 @@ async function camStart(cam, v, msgEl, handler) {
       reader = new ZXing.BrowserMultiFormatReader();
       await reader.decodeFromConstraints({ video: { facingMode: "environment" } }, v, r => { if (r) handler(r.getText()); });
     }
-  } catch {
+  } catch (e) {
     stopCam();
-    msgEl.textContent = "Couldn't open the camera. Allow camera access, or type the code.";
+    const n = (e && e.name) || "", m = String((e && e.message) || e || "");
+    let why;
+    if (!window.isSecureContext || !navigator.mediaDevices) why = "This page can't use the camera here. Open the link in Safari or Chrome itself (not inside an email, Teams or another app), then try again.";
+    else if (n === "NotAllowedError" || n === "SecurityError") why = "Camera access is turned off. On iPhone: Settings > Safari > Camera > Allow (or Ask), then reload. If you added this to the Home Screen, delete it and add it again. On Android: tap the lock icon by the address bar > Permissions > Camera > Allow.";
+    else if (n === "NotFoundError" || n === "OverconstrainedError") why = "No camera was found on this device.";
+    else if (n === "NotReadableError" || n === "AbortError") why = "The camera is busy. Close other apps or tabs using it, then try again.";
+    else if (!window.ZXing && !("BarcodeDetector" in window)) why = "The scanner couldn't load (a blocked network or content filter can cause this). Try mobile data instead of Wi-Fi, or type the code.";
+    else why = "Couldn't open the camera.";
+    msgEl.textContent = why + " You can also type the code. [" + (n || "error") + (m && m !== n ? ": " + m.slice(0, 60) : "") + "]";
   }
 }
 const startCam = () => camStart($("#cam"), $("#video"), $("#camMsg"), onRead);
