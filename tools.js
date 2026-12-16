@@ -66,7 +66,7 @@ function renderToolsDesk() {
   v.innerHTML = `<div class="stk">
     <div class="dhead"><div><div class="eyebrow">${esc(curName())}</div><h2>Tool crib</h2><p class="sub">${live.length.toLocaleString()} tools · live status</p></div>
       <div class="row"><div class="stk-chips"><button class="sch ${toolView === "crib" ? "on" : ""}" data-act="toolView" data-v="crib">Crib</button><button class="sch ${toolView === "usage" ? "on" : ""}" data-act="toolView" data-v="usage">Usage</button></div>
-      ${mg ? `<button class="btn light sm" data-act="toolExport">Export</button><button class="btn dark sm" data-act="toolAdd">+ Add tool</button>` : ""}</div></div>
+      ${mg ? `<button class="btn light sm" data-act="toolExport">Export</button><button class="btn light sm" data-act="toolImport">Import tools</button><button class="btn light sm" data-act="toolLabels">Print labels</button><button class="btn dark sm" data-act="toolAdd">+ Add tool</button>` : ""}</div></div>
     <div class="kp5 tk-k">${kpi("", "Tools", cnt.all, `${cnt.avail} available`, "all")}${kpi("", "Checked out", cnt.out, "on jobs, trucks, people", "out")}${kpi(cnt.overdue ? "crit" : "", "Overdue", cnt.overdue, "past their due date", "overdue")}${kpi(cnt.repair ? "warn" : "", "In repair", cnt.repair, "can't be checked out", "repair")}${kpi(cnt.svc ? "warn" : "", "Service due", cnt.svc, "within 14 days", "svc")}</div>
     <div id="toolBody" style="margin-top:14px"></div></div>`;
   toolView === "usage" ? usageView(all) : cribView(all);
@@ -199,11 +199,59 @@ function returnForm(t, i) {
     async fd => { await rpc("return_tool", { p_code: t.code, p_qty: bulk ? Number(fd.get("qty")) : null, p_condition: fd.get("cond"), p_note: fd.get("note") }); await loadTools(); closeModal(); refresh(); toast("Returned."); });
 }
 
+function toolImportFlow(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    const rows = parseCSV(String(r.result));
+    if (rows.length < 2) return toast("That file has no rows.", true);
+    const head = rows[0].map(h => h.trim().toLowerCase()), col = (...n) => head.findIndex(h => n.includes(h));
+    const ni = col("name", "tool", "description"), ci = col("category", "type of tool", "group"), si = col("serial", "serial number", "serial no", "s/n"), ti = col("type", "kind"),
+      qi = col("quantity", "qty", "count", "how many"), vi = col("value", "cost", "price"), di = col("service days", "service every", "service every (days)", "calibration days"),
+      xi = col("next service", "next calibration", "calibration due"), oi = col("notes", "note"), ii = col("id", "tool id", "code");
+    if (ni < 0) return toast("The file needs a Name column.", true);
+    const have = new Set(S.tools.map(t => (t.name + "|" + (t.serial_no || "")).toLowerCase()));
+    const plan = [], skip = [];
+    rows.slice(1).forEach(row => {
+      const name = (row[ni] || "").trim(); if (!name) return;
+      const serial = si >= 0 ? (row[si] || "").trim() : "", qty = qi >= 0 ? parseInt(row[qi], 10) || 1 : 1;
+      const tp = ti >= 0 ? (row[ti] || "").trim().toLowerCase() : "", kind = tp.startsWith("b") || tp.startsWith("c") ? "bulk" : tp.startsWith("s") ? "serial" : qty > 1 && !serial ? "bulk" : "serial";
+      if (have.has((name + "|" + serial).toLowerCase())) return skip.push(name);
+      have.add((name + "|" + serial).toLowerCase());
+      const num = i => (i >= 0 && String(row[i] || "").trim() !== "" ? Number(String(row[i]).replace(/[$,]/g, "")) : null);
+      const dt = i => { const v = i >= 0 ? (row[i] || "").trim() : ""; const d = v && new Date(v); return d && !isNaN(d) ? d.toLocaleDateString("en-CA") : null; };
+      plan.push({ name, kind, serial, qty: Math.max(1, qty), category: ci >= 0 ? (row[ci] || "").trim() : "", cost: num(vi), every: num(di), next: dt(xi), note: oi >= 0 ? (row[oi] || "").trim() : "", code: ii >= 0 ? (row[ii] || "").trim() : "" });
+    });
+    if (!plan.length) return toast(skip.length ? "Those tools are already in the list." : "No usable rows found.", true);
+    modal(`<h3>Import preview</h3><p class="meta">${plan.length} tools to add (${plan.filter(p => p.kind === "bulk").length} counted items)${skip.length ? `, ${skip.length} already in the list and skipped` : ""}. IDs are assigned automatically (T-0001 and on).</p>
+      <div class="sp-n" style="max-height:140px;overflow:auto">${plan.slice(0, 6).map(p => esc(p.name)).join("<br>")}${plan.length > 6 ? "<br>…" : ""}</div><div class="err"></div><div id="impProg" class="meta"></div>
+      <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Import ${plan.length}</button></div>`, async (fd, f) => {
+      let n = 0;
+      for (const p of plan) {
+        await rpc("add_tool", { p_name: p.name, p_category: p.category, p_kind: p.kind, p_serial: p.serial, p_qty: p.qty, p_location: S.cur, p_cost: p.cost, p_bought: null, p_service_days: p.every, p_next_service: p.next, p_note: p.note, p_code: p.code || null });
+        $("#impProg", f).textContent = `Added ${++n} of ${plan.length}…`;
+      }
+      await loadTools(); closeModal(); refresh(); toast(`Imported ${n} tools.`);
+    });
+  };
+  r.readAsText(file);
+}
+function toolLabelsForm() {
+  const cats = [...new Set(S.tools.filter(t => t.status !== "retired").map(t => t.category || "No category"))].sort();
+  const f = modal(`<h3>Print tool labels</h3><p class="meta">One 4×6 label per tool, with its barcode, for the label printer.</p>
+    <label>Which tools<select name="cat"><option value="">All tools (${S.tools.filter(t => t.status !== "retired").length})</option>${cats.map(c => `<option>${esc(c)}</option>`).join("")}</select></label><div class="err"></div>
+    <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Print</button></div>`, fd => {
+    const c = fd.get("cat"), list = S.tools.filter(t => t.status !== "retired" && (!c || (t.category || "No category") === c));
+    if (!list.length) throw new Error("No tools to print.");
+    closeModal(); printDoc(toolLabelDoc(list), "@page { size: 4in 6in; margin: 0; }");
+  });
+}
+
 // ---------- PHONE ----------
 function renderToolsPhone() {
   const v = $("#v-tools");
   if (!$("#toolCam", v)) {
     v.innerHTML = `<h2 class="first">Tools</h2><p class="sub">Scan a tool's label to check it out or bring it back.</p>
+      ${isManager() ? '<div class="row wrap"><button class="btn dark sm" data-act="toolAdd">+ Add tool</button><button class="btn light sm" data-act="toolImport">Import tools</button></div>' : ""}
       <div class="cam" id="toolCam"><video id="toolVideo" playsinline muted></video><div class="frame"><i></i><i></i><i></i><i></i></div>
         <div class="camInner"><svg viewBox="0 0 24 24" class="big"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg><p id="toolCamMsg">Point the camera at a tool label</p><button class="btn dark" data-act="toolCamStart">Start camera</button></div>
         <button class="stop" data-act="toolCamStop">Stop</button></div>
@@ -274,6 +322,14 @@ Object.assign(A, {
   toolOpen: d => { toolSel = d.id; cribView(toolRows()); },
   toolClose: () => { toolSel = null; cribView(toolRows()); },
   toolAdd: () => toolForm(null),
+  toolImport: () => {
+    modal(`<h3>Import tools</h3><p class="meta">Choose a CSV with these headings: Name, Category, Serial, Type (single or counted), Quantity, Value, Service days, Next service, Notes. Only Name is required. IDs are assigned automatically.</p>
+      <input id="toolFile" type="file" accept=".csv,text/csv" style="padding-top:12px">
+      <div class="row"><button type="button" class="btn light" data-act="toolSheet">Download template</button><button type="button" class="btn light" data-act="mclose">Cancel</button></div>`);
+    $("#toolFile").onchange = e => e.target.files[0] && toolImportFlow(e.target.files[0]);
+  },
+  toolSheet: () => download("tools-template.csv", toCSV([["Name", "Category", "Serial", "Type", "Quantity", "Value", "Service days", "Next service", "Notes"], ["Hilti TE 6 hammer drill", "Power", "SN-4411", "single", 1, 450, 180, "", ""], ["Extension cord 50ft", "Cords", "", "counted", 12, 35, "", "", ""]])),
+  toolLabels: () => toolLabelsForm(),
   toolEdit: d => toolForm(toolById(d.id)),
   toolLabel: d => { const t = toolById(d.id); printDoc(toolLabelDoc([t]), "@page { size: 4in 6in; margin: 0; }"); },
   toolReturnForm: d => returnForm(toolById(d.id), toolInfo(toolById(d.id))),
