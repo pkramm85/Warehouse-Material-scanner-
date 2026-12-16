@@ -50,7 +50,7 @@ label input { margin-top:5px; }
 .seg.out button.on { background:var(--out); }
 
 /* camera */
-.cam { position:relative; margin-top:14px; border-radius:18px; overflow:hidden; background:#1f2723; aspect-ratio:4/3.1; min-height:min(68vw, 380px); display:grid; place-items:center; }
+.cam { position:relative; margin-top:14px; border-radius:18px; overflow:hidden; background:#1f2723; aspect-ratio:4/3.1; min-height:min(68vw, 380px); width:100%; box-sizing:border-box; display:grid; place-items:center; }
 .cam video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:none; }
 .cam.live video { display:block; }
 .frame i { position:absolute; width:34px; height:34px; border:3px solid rgba(255,255,255,.9); }
