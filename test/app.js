@@ -307,7 +307,7 @@ const loadZX = () => new Promise((res, rej) => {
 let camEl = null;
 async function camStart(cam, v, msgEl, handler) {
   camEl = cam;
-  cam.classList.add("live");
+  cam.classList.add("camon");
   try {
     if ("BarcodeDetector" in window) {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
@@ -344,7 +344,7 @@ function stopCam() {
   reader = null;
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null;
-  if (camEl) camEl.classList.remove("live");
+  if (camEl) camEl.classList.remove("camon");
 }
 function onRead(text) {
   navigator.vibrate && navigator.vibrate(80);
@@ -530,7 +530,7 @@ function reqModal() {
       <datalist id="foremenList">${S.foremen.map(n => `<option value="${esc(n)}">`).join("")}</datalist></div>` : `<button type="button" class="btn light sm" style="margin-top:8px" data-act="rqLoad">Load what's out on this job</button>`}
     <label>Add material (scan or type a code or name)</label>
     <div class="row" style="margin-top:6px"><input id="rqCode" class="grow" list="matlist" autocomplete="off" placeholder="Type a code or name"><button type="button" class="btn light" data-act="rqCam">${d.cam ? "Stop camera" : "Scan"}</button></div>
-    ${d.cam ? `<div class="cam live" id="rqCamBox" style="margin-top:10px"><video id="rqVideo" playsinline muted></video><div class="frame"><i></i><i></i><i></i><i></i></div></div><p class="meta" id="rqCamMsg" style="margin-top:6px">${esc(d.camMsg || "Point at a barcode. Each scan adds 1. Change Qty first to add more.")}</p>` : ""}
+    ${d.cam ? `<div class="cam camon" id="rqCamBox" style="margin-top:10px"><video id="rqVideo" playsinline muted></video><div class="frame"><i></i><i></i><i></i><i></i></div></div><p class="meta" id="rqCamMsg" style="margin-top:6px">${esc(d.camMsg || "Point at a barcode. Each scan adds 1. Change Qty first to add more.")}</p>` : ""}
     <div class="row" style="align-items:flex-end"><label class="grow">Qty<input id="rqQty" type="number" inputmode="numeric" min="1" value="1"></label><button type="button" class="btn dark" data-act="rqAdd" style="min-width:110px">Add</button></div>
     <datalist id="matlist">${Object.values(S.materials).map(m => `<option value="${esc(m.code)}">${esc(m.name)}</option>`).join("")}</datalist>
     <div class="pick" style="max-height:260px">${d.lines.length ? d.lines.map(l => { const m = S.materials[l.code]; return `<label style="justify-content:space-between"><span>${esc(m?.name || l.code)}<div class="meta">${esc(l.code)}${issue && m ? " &middot; " + m.qty + " here" : ""}</div></span><span style="display:flex;gap:8px;align-items:center"><input data-rq="${esc(l.code)}" type="number" inputmode="numeric" min="0" value="${l.qty}" style="width:76px;min-height:40px;height:40px"><button type="button" class="x" data-act="rqDel" data-code="${esc(l.code)}">&#10005;</button></span></label>`; }).join("") : '<div class="empty" style="margin:0">No materials added yet.</div>'}</div>
