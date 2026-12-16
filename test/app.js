@@ -644,18 +644,33 @@ const ROLE_NOTE = {
 };
 function renderTeam() {
   const me = `<div class="card"><div class="top2"><div><h3>${esc(S.me.name)}</h3><div class="meta">${esc(S.me.email)}</div></div><span class="role">${esc(role())}</span></div><p class="meta" style="margin-top:10px">${ROLE_NOTE[role()]}</p></div>`;
-  if (!isAdmin()) { $("#v-team").innerHTML = `<h2 class="first">Team</h2><p class="sub">Your access.</p>${me}<p class="meta" style="margin-top:12px">Locations: ${S.locs.map(l => esc(l.name)).join(", ") || "none yet"}</p>`; return; }
+  if (!isAdmin()) { $("#v-team").innerHTML = `<h2 class="first">Organization</h2><p class="sub">Your access.</p>${me}<p class="meta" style="margin-top:12px">Locations: ${S.locs.map(l => esc(l.name)).join(", ") || "none yet"}</p>`; return; }
   const sorted = [...S.team].sort((a, b) => (a.role === "pending" ? -1 : 0) - (b.role === "pending" ? -1 : 0) || a.name.localeCompare(b.name));
   const lname = id => S.allLocs.find(l => l.id === id)?.name;
   const locLine = ids => (ids || []).map(lname).filter(Boolean).map(esc).join(", ") || "No locations yet";
-  $("#v-team").innerHTML = `<h2 class="first">Team</h2><p class="sub">Add people ahead of time, set their role and locations, or remove them. Warehouse scans and counts. Manager also edits stock and approves counts. Admin also manages people and locations.</p>${me}
-    <div class="top2 ctr"><h2 style="margin-bottom:0">Locations</h2><button class="btn dark sm" data-act="locForm">+ Add location</button></div>
-    ${S.allLocs.map(l => `<div class="item"><div><div class="nm">${esc(l.name)} ${l.active ? "" : '<span class="role pending">Off</span>'}</div></div><button class="btn light sm" data-act="locForm" data-id="${l.id}">Edit</button></div>`).join("")}
-    <div class="top2 ctr"><h2 style="margin-bottom:0">People</h2><button class="btn dark sm" data-act="personForm">+ Add person</button></div>
-    ${S.invites.length ? `<p class="sub" style="margin-top:12px">Approved, waiting for them to sign up</p>${S.invites.map(v => `<div class="item"><div><div class="nm">${esc(v.name)} <span class="role">${esc(v.role)}</span></div><div class="meta">${esc(v.email)}</div><div class="meta">${locLine(v.location_ids)}</div></div><button class="btn light sm" data-act="cancelInvite" data-email="${esc(v.email)}">Cancel</button></div>`).join("")}<p class="sub" style="margin-top:12px">People with accounts</p>` : ""}
-    ${sorted.map(p => `<div class="item"><div><div class="nm">${esc(p.name)} ${p.role === "pending" ? '<span class="role pending">Needs approval</span>' : ""}${p.active ? "" : ' <span class="role pending">Off</span>'}</div><div class="meta">${esc(p.email)}</div>
+  const pq = org.q.people.toLowerCase().trim();
+  const list = sorted.filter(p => !pq || (p.name + " " + p.email + " " + p.role).toLowerCase().includes(pq));
+  const pend = S.team.filter(p => p.role === "pending").length;
+  const locBody = S.allLocs.map(l => `<div class="item"><div><div class="nm">${esc(l.name)} ${l.active ? "" : '<span class="role pending">Off</span>'}</div></div><button class="btn light sm" data-act="locForm" data-id="${l.id}">Edit</button></div>`).join("");
+  const peopleBody = `<input id="orgQ_people" class="org-q" placeholder="Search people" value="${esc(org.q.people)}" autocomplete="off">
+    ${S.invites.length && !pq ? `<p class="sub" style="margin-top:12px">Approved, waiting for them to sign up</p>${S.invites.map(v => `<div class="item"><div><div class="nm">${esc(v.name)} <span class="role">${esc(v.role)}</span></div><div class="meta">${esc(v.email)}</div><div class="meta">${locLine(v.location_ids)}</div></div><button class="btn light sm" data-act="cancelInvite" data-email="${esc(v.email)}">Cancel</button></div>`).join("")}<p class="sub" style="margin-top:12px">People with accounts</p>` : ""}
+    ${list.map(p => `<div class="item"><div><div class="nm">${esc(p.name)} ${p.role === "pending" ? '<span class="role pending">Needs approval</span>' : ""}${p.active ? "" : ' <span class="role pending">Off</span>'}</div><div class="meta">${esc(p.email)}</div>
       <div class="meta">${p.role === "admin" ? "All locations" : p.role === "pending" ? "No access yet" : locLine(S.uloc[p.id])}</div></div>
-      ${p.id === S.me.id ? '<span class="role">You</span>' : `<div style="text-align:right">${p.tabs ? '<span class="role">Custom tabs</span> ' : p.can_dashboard ? '<span class="role">Dashboard</span> ' : ""}<span class="role${p.role === "pending" ? " pending" : ""}">${p.role === "pending" ? "No access" : esc(p.role)}</span><div style="margin-top:8px"><button class="btn light sm" data-act="personForm" data-id="${p.id}">Manage</button></div></div>`}</div>`).join("")}${teamExtras()}`;
+      ${p.id === S.me.id ? '<span class="role">You</span>' : `<div style="text-align:right">${p.tabs ? '<span class="role">Custom tabs</span> ' : p.can_dashboard ? '<span class="role">Dashboard</span> ' : ""}<span class="role${p.role === "pending" ? " pending" : ""}">${p.role === "pending" ? "No access" : esc(p.role)}</span><div style="margin-top:8px"><button class="btn light sm" data-act="personForm" data-id="${p.id}">Manage</button></div></div>`}</div>`).join("") || '<div class="empty">No one matches.</div>'}`;
+  $("#v-team").innerHTML = `<h2 class="first">Organization</h2><p class="sub">People, locations, fleet and reminder times. Open a section to see it. Warehouse scans and counts. Manager also edits stock and approves counts. Admin also manages people and locations.</p>${me}
+    ${orgSec("loc", "Locations", S.allLocs.length, '<button class="btn dark sm" data-act="locForm">+ Add location</button>', locBody)}
+    ${orgSec("people", "People", S.team.length + (S.invites.length ? " + " + S.invites.length + " invited" : ""), '<button class="btn dark sm" data-act="personForm">+ Add person</button>', peopleBody, pend ? `<span class="role pending">${pend} need approval</span>` : "")}
+    ${teamExtras()}`;
+  const qi = $("#orgQ_people");
+  const fi = $("#orgQ_fleet");
+  if (fi) fi.oninput = e => { org.q.fleet = e.target.value; const p = e.target.selectionStart; renderTeam(); const i = $("#orgQ_fleet"); i.focus(); i.setSelectionRange(p, p); };
+  if (qi) qi.oninput = e => { org.q.people = e.target.value; const p = e.target.selectionStart; renderTeam(); const i = $("#orgQ_people"); i.focus(); i.setSelectionRange(p, p); };
+}
+// Collapsible sections on the Organization tab. Open state survives refreshes.
+const org = { open: new Set(), q: { people: "", fleet: "" }, init: false };
+function orgSec(key, title, count, action, body, badge) {
+  const on = org.open.has(key);
+  return `<section class="org ${on ? "open" : ""}"><div class="org-h"><button class="org-t" data-act="orgToggle" data-k="${key}" aria-expanded="${on}"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><span class="org-n">${title}</span><span class="org-c">${count}</span>${badge || ""}</button>${action || ""}</div>${on ? `<div class="org-b">${body}</div>` : ""}</section>`;
 }
 
 // ---------- profile ----------
@@ -828,7 +843,7 @@ const A = {
       <div class="pick" style="max-height:none">${S.allLocs.filter(l => l.active).map(l => `<label><input type="checkbox" name="l" value="${l.id}" ${have.includes(l.id) ? "checked" : ""}>${esc(l.name)}</label>`).join("")}</div>
       ${p ? `<label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" name="on" style="width:auto;min-height:0" ${p.active ? "checked" : ""}> Account is on (uncheck to switch off without deleting)</label>` : ""}
       <div id="accBox"><label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" name="cust" style="width:auto;min-height:0" ${cust ? "checked" : ""}> Choose which tabs this person sees</label>
-        <p class="meta" style="margin:4px 0 0">Off = the role's usual tabs (everything except the Dashboard). Team and Help are separate.</p>
+        <p class="meta" style="margin:4px 0 0">Off = the role's usual tabs (everything except the Dashboard). Organization and Help are separate.</p>
         <div class="pick" id="accTabs" style="max-height:none;${cust ? "" : "opacity:.45"}">${TAB_LIST.map(([k, n]) => `<label><input type="checkbox" name="tab" value="${k}" ${curTabs.includes(k) ? "checked" : ""} ${cust ? "" : "disabled"}>${n}</label>`).join("")}</div>
         <label id="accView" style="${cust && curTabs.includes("dash") ? "" : "display:none"}">Dashboard view<select name="view">${Object.entries(DASH_VIEWS).map(([k, v]) => `<option value="${k}" ${curView === k ? "selected" : ""}>${v.name}: ${v.note}</option>`).join("")}</select></label></div>
       <div class="err"></div>

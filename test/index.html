@@ -15,7 +15,7 @@
 <title>Material Scanner | Carr &amp; Duff</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=202612161437">
+<link rel="stylesheet" href="style.css?v=202612161451">
 </head>
 <body>
 <div id="envBanner" hidden>TEST DATABASE &middot; not the live app</div>
@@ -97,13 +97,13 @@
       <h3>Code not found</h3>
       <p>The material isn't in the list yet. Managers can add it on the spot. Everyone else should ask a manager.</p>
       <h3>Locations</h3>
-      <p>The bar under the logo shows where you are. Tap it to switch location (only if you have more than one). Stock, history, counts and low-stock minimums are kept separately for each location. To move material between locations, open it and tap <b>Transfer</b>. Admins add locations and choose who can work where on the <b>Team</b> tab.</p>
+      <p>The bar under the logo shows where you are. Tap it to switch location (only if you have more than one). Stock, history, counts and low-stock minimums are kept separately for each location. To move material between locations, open it and tap <b>Transfer</b>. Admins add locations and choose who can work where on the <b>Organization</b> tab.</p>
       <h3>Jobs</h3>
       <p>On <b>Jobs</b>, tap <b>Stage a slip</b>, type the job number (like C-230545), add the foreman, site address, needed-by time and number of boxes, add every material, and send it. Saved job numbers fill in the foreman and address for you. The material comes out of stock at once and a pack slip (PS-000123) is created. A <b>different manager</b> approves it and picks the truck, then prints the box labels and pack slip. On <b>Load</b>, scan each box label onto the truck. When every box is scanned, the slip is Loaded and goes to Samsara. A rejected slip keeps its material held until an Admin reviews it. Only a cancel, signed off by a second manager, puts material back in stock. To roll material back from a job, tap <b>Return from job</b>.</p>
       <h3>Cycle counts</h3>
       <p>Counts tab: open a count, enter what's on the shelf (expected numbers stay hidden), send for approval. A manager approves differences.</p>
       <h3>Roles</h3>
-      <p><b>Warehouse</b>: scan in and out, see stock and history, count. <b>Manager</b>: also add and edit materials, correct counts, approve counts, import and export. <b>Admin</b>: also manages people on the <b>Team</b> tab: add someone ahead of time (they sign up with that email and get their role and locations right away), change roles and locations, switch accounts off, or remove them.</p>
+      <p><b>Warehouse</b>: scan in and out, see stock and history, count. <b>Manager</b>: also add and edit materials, correct counts, approve counts, import and export. <b>Admin</b>: also manages people on the <b>Organization</b> tab: add someone ahead of time (they sign up with that email and get their role and locations right away), change roles and locations, switch accounts off, or remove them.</p>
     </div>
   </section>
 </main>
@@ -123,16 +123,16 @@
   <button data-act="tab" data-t="load"><svg viewBox="0 0 24 24"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 19.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></svg>Load</button>
   <button data-act="tab" data-t="history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
   <button data-act="tab" data-t="counts"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h6"/></svg>Counts</button>
-  <button data-act="tab" data-t="team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 2 4 4"/></svg>Team</button>
+  <button data-act="tab" data-t="team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 2 4 4"/></svg>Organization</button>
   <button data-act="tab" data-t="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></svg>Help</button>
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="config.js?v=202612161437"></script>
-<script src="code128.js?v=202612161437"></script>
-<script src="app.js?v=202612161437"></script>
-<script src="slips.js?v=202612161437"></script>
-<script src="desk.js?v=202612161437"></script>
-<script src="tools.js?v=202612161437"></script>
+<script src="config.js?v=202612161451"></script>
+<script src="code128.js?v=202612161451"></script>
+<script src="app.js?v=202612161451"></script>
+<script src="slips.js?v=202612161451"></script>
+<script src="desk.js?v=202612161451"></script>
+<script src="tools.js?v=202612161451"></script>
 </body>
 </html>

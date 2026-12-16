@@ -135,7 +135,7 @@ Object.assign(A, {
   sf: d => { slipFilter = d.k; renderJobs(); },
   approveSlip: d => {
     const s = getSlip(d.id), trucks = S.trucks.filter(t => t.active);
-    if (!trucks.length) return toast("An Admin needs to add the fleet list first (Team tab).", true);
+    if (!trucks.length) return toast("An Admin needs to add the fleet list first (Organization tab).", true);
     const f = modal(`<h3>Approve ${esc(s.slip_no)}</h3>${slipHead(s)}
       <p class="meta">Check the material matches the request, then pick the truck. Approving unlocks the box labels and pack slip.</p>
       <label>Truck<select name="truck" required>${trucks.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select></label><div class="err"></div>
@@ -463,20 +463,33 @@ Object.assign(A, {
 });
 
 // ---------- TEAM extras: fleet and reminder timers (Admin) ----------
+const fleetKind = t => t.kind || "Other";
 function teamExtras() {
-  return `<div class="top2 ctr"><h2 style="margin-bottom:0">Fleet</h2><button class="btn dark sm" data-act="truckForm">+ Add truck</button></div>
-    <p class="sub" style="margin-top:6px">Use each truck's name exactly as it appears in Samsara.</p>
-    ${S.trucks.map(t => `<div class="item"><div><div class="nm">${esc(t.name)} ${t.active ? "" : '<span class="role pending">Off</span>'}</div></div><button class="btn light sm" data-act="truckForm" data-id="${t.id}">Edit</button></div>`).join("") || '<div class="empty">No trucks yet. Add the fleet before approving slips.</div>'}
-    <div class="top2 ctr"><h2 style="margin-bottom:0">Reminders</h2><button class="btn light sm" data-act="timersForm">Change</button></div>
-    <p class="sub" style="margin-top:6px">Managers are reminded after ${S.timers.remind} minutes. Admin is brought in after ${S.timers.escalate} minutes.</p>`;
+  const q = org.q.fleet.toLowerCase().trim();
+  const rows = S.trucks.filter(t => !q || (t.name + " " + fleetKind(t)).toLowerCase().includes(q));
+  const groups = {}; rows.forEach(t => (groups[fleetKind(t)] = groups[fleetKind(t)] || []).push(t));
+  const names = Object.keys(groups).sort((a, b) => a === "Other" ? 1 : b === "Other" ? -1 : groups[b].length - groups[a].length || a.localeCompare(b));
+  const natural = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+  const off = S.trucks.filter(t => !t.active).length;
+  const body = `<p class="sub" style="margin-top:0">Use each truck's name exactly as it appears in Samsara.</p>
+    <input id="orgQ_fleet" class="org-q" placeholder="Search trucks or types" value="${esc(org.q.fleet)}" autocomplete="off">
+    ${names.map(k => { const key = "fl:" + k, on = q || org.open.has(key), g = groups[k].sort(natural);
+      return `<div class="org-g ${on ? "open" : ""}"><button class="org-gt" data-act="orgToggle" data-k="${esc(key)}"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><span>${esc(k)}</span><span class="org-c">${g.length}</span></button>
+        ${on ? `<div class="org-chips">${g.map(t => `<button class="chip ${t.active ? "" : "off"}" data-act="truckForm" data-id="${t.id}">${esc(t.name)}</button>`).join("")}</div>` : ""}</div>`; }).join("") || '<div class="empty">' + (S.trucks.length ? "No trucks match." : "No trucks yet. Add the fleet list so approved slips can pick a truck.") + "</div>"}`;
+  return orgSec("fleet", "Fleet", S.trucks.length + (off ? ` (${off} off)` : ""), '<button class="btn dark sm" data-act="truckForm">+ Add truck</button>', body)
+    + orgSec("timers", "Reminders", `${S.timers.remind} / ${S.timers.escalate} min`, '<button class="btn light sm" data-act="timersForm">Change</button>', `<p class="sub" style="margin-top:0">Managers are reminded after ${S.timers.remind} minutes. Admin is brought in after ${S.timers.escalate} minutes.</p>`);
 }
 Object.assign(A, {
   truckForm: d => {
     const t = d.id ? S.trucks.find(x => x.id === d.id) : null;
     modal(`<h3>${t ? "Edit truck" : "Add truck"}</h3><label>Name (as in Samsara)<input name="n" value="${esc(t?.name || "")}" required></label>
+      <label>Type<input name="k" list="truckKinds" value="${esc(t?.kind || "")}" placeholder="e.g. Pickup Truck" autocomplete="off"></label><datalist id="truckKinds">${[...new Set(S.trucks.map(x => x.kind).filter(Boolean))].sort().map(k => `<option value="${esc(k)}">`).join("")}</datalist>
       ${t ? `<label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" name="a" style="width:auto;min-height:0" ${t.active ? "checked" : ""}> Active (uncheck to hide from the truck list)</label>` : ""}
       <div class="err"></div><div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Save</button></div>`,
-      async fd => { const n = (fd.get("n") || "").trim(); if (t) await rpc("update_truck", { p_id: t.id, p_name: n, p_active: !!fd.get("a") }); else await rpc("add_truck", { p_name: n }); await loadAll(); closeModal(); renderTeam(); });
+      async fd => { const n = (fd.get("n") || "").trim(), k = (fd.get("k") || "").trim();
+        const call = async kind => t ? rpc("update_truck", { p_id: t.id, p_name: n, p_active: !!fd.get("a"), ...(kind ? { p_kind: k } : {}) }) : rpc("add_truck", { p_name: n, ...(kind ? { p_kind: k } : {}) });
+        try { await call(true); } catch (e) { if (/p_kind|function/i.test(String(e.message || e))) await call(false); else throw e; }
+        await loadAll(); closeModal(); renderTeam(); });
   },
   timersForm: () => {
     modal(`<h3>Reminder times</h3><p class="meta">A slip waiting for an answer reminds Managers, then brings in Admin.</p>
@@ -579,3 +592,5 @@ Object.assign(A, {
   stockClose: () => { stockSel = null; renderStockDesk(); },
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && stockSel && tab === "stock" && !$("#modal[open]")) { stockSel = null; renderStockDesk(); } });
+
+Object.assign(A, { orgToggle: d => { org.open.has(d.k) ? org.open.delete(d.k) : org.open.add(d.k); renderTeam(); } });
