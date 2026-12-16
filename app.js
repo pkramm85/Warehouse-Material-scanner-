@@ -554,6 +554,7 @@ function reqModal() {
 
 // ---------- HISTORY ----------
 function renderHistory() {
+  if (isDesk()) return renderHistoryDesk();
   const q = histQ.toLowerCase();
   const rows = S.scans.filter(s => (histFilter === "all" || s.type === histFilter) && (!q || [s.name, s.code, s.job, s.user, s.note].join(" ").toLowerCase().includes(q)));
   $("#v-history").innerHTML = `
@@ -574,6 +575,7 @@ function renderCounts() {
   const v = $("#v-counts");
   const c = S.counts.find(x => x.id === openCount);
   if (c) return renderCountDetail(c, v);
+  if (isDesk()) return renderCountsDesk(v);
   const grp = st => S.counts.filter(c => c.status === st);
   const card = c => `<div class="card" data-act="openCount" data-id="${c.id}" style="cursor:pointer"><div class="top2"><div><h3>${cname(c)}</h3><div class="meta">Started by ${esc(c.by)}</div></div><span class="badge ${c.status === "review" ? "wait" : ""}">${{ open: "Counting", review: "Needs approval", done: "Done" }[c.status]}</span></div></div>`;
   v.innerHTML = `<div class="top2"><div><h2 class="first">Counts</h2><p class="sub">Count what's on the shelf at ${esc(curName())}. Expected numbers stay hidden. A manager approves the differences.</p></div>
