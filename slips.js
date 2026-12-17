@@ -88,23 +88,24 @@ function slipCard(s, why) {
   const lines = linesOf(s), n = boxesOf(s);
   const acts = [];
   if (s.status === "staged") {
-    if (mg && !mine) acts.push(`<button class="btn dark sm" data-act="approveSlip" data-id="${s.id}">Approve</button><button class="btn light sm" data-act="rejectSlip" data-id="${s.id}">Reject</button>`);
+    if (mg && (!mine || ad)) acts.push(`<button class="btn dark sm" data-act="approveSlip" data-id="${s.id}">Approve</button><button class="btn light sm" data-act="rejectSlip" data-id="${s.id}">Reject</button>`);
   } else if (s.status === "approved") {
     if (mg) acts.push(`<button class="btn dark sm" data-act="printChoice" data-id="${s.id}">Print labels &amp; slip</button>`);
     if (mg && n < s.box_count) acts.push(`<button class="btn light sm" data-act="overrideForm" data-id="${s.id}">Send out incomplete</button>`);
   } else if (s.status === "loaded") {
     if (mg) acts.push(`<button class="btn light sm" data-act="printChoice" data-id="${s.id}">Reprint</button>`);
-    if (ad && s.override_state === "pending" && s.override_by !== S.me.id) acts.push(`<button class="btn dark sm" data-act="reviewOverride" data-id="${s.id}">Review override</button>`);
+    if (ad && s.override_state === "pending") acts.push(`<button class="btn dark sm" data-act="reviewOverride" data-id="${s.id}">Review override</button>`);
   } else if (s.status === "rejected") {
     if (ad) acts.push(`<button class="btn dark sm" data-act="reviewRejected" data-id="${s.id}">Review rejection</button>`);
   } else if (s.status === "cancel_requested") {
-    if (mg && s.cancel_requested_by !== S.me.id) acts.push(`<button class="btn dark sm" data-act="cancelDecision" data-id="${s.id}">Answer cancel</button>`);
+    if (mg && (s.cancel_requested_by !== S.me.id || ad)) acts.push(`<button class="btn dark sm" data-act="cancelDecision" data-id="${s.id}">Answer cancel</button>`);
   }
   const canCancel = ["staged", "approved"].includes(s.status);
-  const hint = s.status === "staged" && mg && mine ? "You staged this, so another manager approves it."
+  const hint = s.status === "staged" && mg && mine && ad ? "You staged this. As Admin you can approve it yourself."
+    : s.status === "staged" && mg && mine ? "You staged this, so another manager approves it."
     : s.status === "staged" && !mg ? "Waiting for a manager to approve."
     : s.status === "rejected" && !ad ? "Held. An Admin reviews rejected slips."
-    : s.status === "cancel_requested" && s.cancel_requested_by === S.me.id ? "Another manager signs off your cancel."
+    : s.status === "cancel_requested" && s.cancel_requested_by === S.me.id && !ad ? "Another manager signs off your cancel."
     : s.status === "approved" && !mg ? "Approved. Scan the boxes on the Load tab." : "";
   return `<div class="card slip"><div class="top2"><div><h3>${esc(s.slip_no)} &middot; ${esc(s.job)}</h3>
       <div class="meta">${esc(s.foreman || "No foreman")} &middot; ${esc(s.address || "")}</div></div>
