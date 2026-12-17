@@ -645,6 +645,17 @@ let stockSort = { k: "name", d: 1 }, stockChip = "all", stockAll = false, stockS
 // Materials checked for bulk delete (managers only). Cleared when they're deleted.
 const matPick = new Set();
 const pickBox = (on, act, extra = "") => `<td class="pk" data-act="${act}" ${extra} style="width:34px;cursor:pointer"><input type="checkbox" tabindex="-1" ${on ? "checked" : ""} style="pointer-events:none;width:18px;height:18px;min-height:18px;margin:0"></td>`;
+// The "3 selected · Clear · Delete" controls sit in the header so the list never shifts when they appear.
+const pickBar = (k, n, verb) => `<span id="${k}Bar" style="display:${n ? "inline-flex" : "none"};gap:8px;align-items:center"><b id="${k}BarN">${n} selected</b><button class="btn light sm" data-act="${k}PickClear">Clear</button><button class="btn danger sm" data-act="${k}DelMany">${verb}</button></span>`;
+const syncPickBar = (k, n) => { const b = $("#" + k + "Bar"); if (b) { b.style.display = n ? "inline-flex" : "none"; $("#" + k + "BarN").textContent = `${n} selected`; } };
+// Tick or untick in place (no redraw), so the list stays where it is.
+const setPick = (cell, on) => { const i = cell && cell.querySelector("input"); if (i) i.checked = on; };
+const syncPickHead = (sel, set) => { const cells = [...document.querySelectorAll(sel + " td.pk[data-k]")]; setPick(document.querySelector(sel + " th.pk"), cells.length > 0 && cells.every(c => set.has(c.dataset.k))); };
+// Remember where a scrolling table was and put it back after the screen is redrawn.
+function keepScroll(root) {
+  const el = $(root + " .stk-scroll"), top = el ? el.scrollTop : 0, win = window.scrollY;
+  return () => { const n = $(root + " .stk-scroll"); if (n) n.scrollTop = top; window.scrollTo(0, win); };
+}
 const pickHead = (on, act) => `<th class="pk" data-act="${act}" style="width:34px;cursor:pointer"><input type="checkbox" tabindex="-1" ${on ? "checked" : ""} style="pointer-events:none;width:18px;height:18px;min-height:18px;margin:0" title="Select all shown"></th>`;
 function renderStockDesk() {
   const all = Object.values(S.materials), mg = isManager();
@@ -660,14 +671,15 @@ function renderStockDesk() {
   const chip = (id, label) => `<button class="sch ${stockChip === id ? "on" : ""} c-${id}" data-act="stockChip" data-c="${id}">${label}<b>${cnt[id]}</b></button>`;
   const ago = ts => { const dd = Math.floor((Date.now() - ts) / 864e5); return dd <= 0 ? "Today" : dd === 1 ? "Yesterday" : dd < 30 ? dd + " days ago" : new Date(ts).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }); };
   const act = (a, code, ic, t, cls = "") => `<button class="${cls}" data-act="${a}" data-code="${esc(code)}" title="${t}" aria-label="${t}">${ic}</button>`;
+  const keep = keepScroll("#v-stock");
   $("#v-stock").innerHTML = `<div class="stk">
     <div class="dhead"><div><div class="eyebrow">${esc(curName())}</div><h2>Inventory</h2><p class="sub">${all.length.toLocaleString()} materials · live counts</p></div>
-      <div class="row">${mg ? `<button class="btn light sm" data-act="exportStock">Export</button><button class="btn light sm" data-act="import">Import counts</button><button class="btn light sm" data-act="labels">Print labels</button><button class="btn dark sm" data-act="addNew">+ Add material</button>` : ""}</div></div>
+      <div class="row">${mg ? pickBar("mat", matPick.size, "Delete selected") : ""}${mg ? `<button class="btn light sm" data-act="exportStock">Export</button><button class="btn light sm" data-act="import">Import counts</button><button class="btn light sm" data-act="labels">Print labels</button><button class="btn dark sm" data-act="addNew">+ Add material</button>` : ""}</div></div>
     <div class="stk-bar"><div class="stk-q"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="stockQ" placeholder="Search name or code, e.g. “emt 3/4”" value="${esc(stockQ)}" autocomplete="off"></div>
       <div class="stk-chips">${chip("all", "All")}${chip("ok", "In stock")}${chip("low", "Low")}${chip("out", "Out")}</div></div>
-    <div class="stk-wrap ${stockSel && S.materials[stockSel] ? "withp" : ""}"><div class="stk-card"><div class="stk-scroll">${mg && matPick.size ? `<div class="pickbar card" style="display:flex;gap:10px;align-items:center;padding:10px 14px;margin:0 0 10px"><b>${matPick.size} selected</b><span class="meta" style="flex:1">Deleting removes the material from Stock at every location. Its scans stay in History.</span><button class="btn light sm" data-act="matPickClear">Clear</button><button class="btn danger sm" data-act="matDelMany">Delete selected</button></div>` : ""}<table class="stk-t"><thead><tr>${mg ? pickHead(shown.length && shown.every(m => matPick.has(m.code)), "matPickAll") : ""}${th("name", "Item")}${th("qty", "On hand", "r")}${th("min", "Restock at", "r")}${th("status", "Status")}${th("last", "Last issued")}<th></th></tr></thead><tbody>
+    <div class="stk-wrap ${stockSel && S.materials[stockSel] ? "withp" : ""}"><div class="stk-card"><div class="stk-scroll"><table class="stk-t"><thead><tr>${mg ? pickHead(shown.length && shown.every(m => matPick.has(m.code)), "matPickAll") : ""}${th("name", "Item")}${th("qty", "On hand", "r")}${th("min", "Restock at", "r")}${th("status", "Status")}${th("last", "Last issued")}<th></th></tr></thead><tbody>
     ${shown.map(m => { const st = state(m), l = last[m.code]; return `<tr class="${stockSel === m.code ? "sel" : ""}" data-act="stockOpen" data-code="${esc(m.code)}">
-      ${mg ? pickBox(matPick.has(m.code), "matPick", `data-code="${esc(m.code)}"`) : ""}<td><div class="nm">${esc(m.name)}</div><div class="cd">${esc(m.code)}</div></td>
+      ${mg ? pickBox(matPick.has(m.code), "matPick", `data-k="${esc(m.code)}"`) : ""}<td><div class="nm">${esc(m.name)}</div><div class="cd">${esc(m.code)}</div></td>
       <td class="r"><b class="q ${st}">${m.qty.toLocaleString()}</b> <span class="u">${esc(unit(m))}</span></td>
       <td class="r">${m.min > 0 ? m.min.toLocaleString() : '<span class="u">Not set</span>'}</td>
       <td><span class="sb ${st}">${st === "out" ? "Out of stock" : st === "low" ? "Low" : "In stock"}</span></td>
@@ -675,6 +687,7 @@ function renderStockDesk() {
       <td class="ta">${act("matHist", m.code, ICON.hist, "History")}${mg ? act("edit", m.code, ICON.edit, "Edit / restock level") + act("fix", m.code, ICON.fix, "Correct count") + act("labels", m.code, ICON.bar, "Print label") + act("del", m.code, ICON.del, "Delete", "del") : ""}</td></tr>`; }).join("")}
     </tbody></table>${rows.length ? "" : `<div class="empty"><b>${all.length ? "No matches" : "No materials yet"}</b>${all.length ? "Try fewer words or a different status." : "Add a material or import your COINS counts."}</div>`}</div>
     <div class="stk-foot"><span>Showing ${shown.length.toLocaleString()} of ${rows.length.toLocaleString()}</span>${rows.length > shown.length ? `<button class="btn light sm" data-act="stockAll">Show all ${rows.length.toLocaleString()}</button>` : ""}</div></div>${stockPanel(last)}</div></div>`;
+  keep();
   const i = $("#stockQ");
   i.oninput = e => { stockQ = e.target.value; stockAll = false; const p = e.target.selectionStart; renderStockDesk(); const n = $("#stockQ"); n.focus(); n.setSelectionRange(p, p); };
 }
@@ -682,13 +695,14 @@ Object.assign(A, {
   stockSort: ds => { const k = ds.k; stockSort = stockSort.k === k ? { k, d: -stockSort.d } : { k, d: 1 }; renderStockDesk(); },
   stockChip: ds => { stockChip = ds.c; stockAll = false; renderStockDesk(); },
   stockAll: () => { stockAll = true; renderStockDesk(); },
-  matPick: ds => { matPick.has(ds.code) ? matPick.delete(ds.code) : matPick.add(ds.code); renderStockDesk(); },
+  matPick: (ds, el) => { const on = !matPick.has(ds.k); on ? matPick.add(ds.k) : matPick.delete(ds.k); setPick(el, on); syncPickBar("mat", matPick.size); syncPickHead("#v-stock", matPick); },
   matPickAll: () => {
-    const shown = [...document.querySelectorAll("#v-stock tr[data-code]")].map(r => r.dataset.code);
-    const all = shown.length && shown.every(c => matPick.has(c));
-    shown.forEach(c => (all ? matPick.delete(c) : matPick.add(c))); renderStockDesk();
+    const cells = [...document.querySelectorAll("#v-stock td.pk[data-k]")];
+    const on = !(cells.length && cells.every(c => matPick.has(c.dataset.k)));
+    cells.forEach(c => { on ? matPick.add(c.dataset.k) : matPick.delete(c.dataset.k); setPick(c, on); });
+    syncPickBar("mat", matPick.size); syncPickHead("#v-stock", matPick);
   },
-  matPickClear: () => { matPick.clear(); renderStockDesk(); },
+  matPickClear: () => { matPick.clear(); document.querySelectorAll("#v-stock .pk").forEach(c => setPick(c, false)); syncPickBar("mat", 0); },
   matDelMany: () => {
     const codes = [...matPick].filter(c => S.materials[c]);
     if (!codes.length) { matPick.clear(); return renderStockDesk(); }
