@@ -642,6 +642,10 @@ function renderLoadBoard() {
 
 // ---------- STOCK (desktop data table) ----------
 let stockSort = { k: "name", d: 1 }, stockChip = "all", stockAll = false, stockSel = null;
+// Materials checked for bulk delete (managers only). Cleared when they're deleted.
+const matPick = new Set();
+const pickBox = (on, act, extra = "") => `<td class="pk" data-act="${act}" ${extra} style="width:34px;cursor:pointer"><input type="checkbox" tabindex="-1" ${on ? "checked" : ""} style="pointer-events:none;width:18px;height:18px;min-height:18px;margin:0"></td>`;
+const pickHead = (on, act) => `<th class="pk" data-act="${act}" style="width:34px;cursor:pointer"><input type="checkbox" tabindex="-1" ${on ? "checked" : ""} style="pointer-events:none;width:18px;height:18px;min-height:18px;margin:0" title="Select all shown"></th>`;
 function renderStockDesk() {
   const all = Object.values(S.materials), mg = isManager();
   const cnt = { all: all.length, ok: 0, low: 0, out: 0 }; all.forEach(m => cnt[state(m)]++);
@@ -661,9 +665,9 @@ function renderStockDesk() {
       <div class="row">${mg ? `<button class="btn light sm" data-act="exportStock">Export</button><button class="btn light sm" data-act="import">Import counts</button><button class="btn light sm" data-act="labels">Print labels</button><button class="btn dark sm" data-act="addNew">+ Add material</button>` : ""}</div></div>
     <div class="stk-bar"><div class="stk-q"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="stockQ" placeholder="Search name or code, e.g. “emt 3/4”" value="${esc(stockQ)}" autocomplete="off"></div>
       <div class="stk-chips">${chip("all", "All")}${chip("ok", "In stock")}${chip("low", "Low")}${chip("out", "Out")}</div></div>
-    <div class="stk-wrap ${stockSel && S.materials[stockSel] ? "withp" : ""}"><div class="stk-card"><div class="stk-scroll"><table class="stk-t"><thead><tr>${th("name", "Item")}${th("qty", "On hand", "r")}${th("min", "Restock at", "r")}${th("status", "Status")}${th("last", "Last issued")}<th></th></tr></thead><tbody>
+    <div class="stk-wrap ${stockSel && S.materials[stockSel] ? "withp" : ""}"><div class="stk-card"><div class="stk-scroll">${mg && matPick.size ? `<div class="pickbar card" style="display:flex;gap:10px;align-items:center;padding:10px 14px;margin:0 0 10px"><b>${matPick.size} selected</b><span class="meta" style="flex:1">Deleting removes the material from Stock at every location. Its scans stay in History.</span><button class="btn light sm" data-act="matPickClear">Clear</button><button class="btn danger sm" data-act="matDelMany">Delete selected</button></div>` : ""}<table class="stk-t"><thead><tr>${mg ? pickHead(shown.length && shown.every(m => matPick.has(m.code)), "matPickAll") : ""}${th("name", "Item")}${th("qty", "On hand", "r")}${th("min", "Restock at", "r")}${th("status", "Status")}${th("last", "Last issued")}<th></th></tr></thead><tbody>
     ${shown.map(m => { const st = state(m), l = last[m.code]; return `<tr class="${stockSel === m.code ? "sel" : ""}" data-act="stockOpen" data-code="${esc(m.code)}">
-      <td><div class="nm">${esc(m.name)}</div><div class="cd">${esc(m.code)}</div></td>
+      ${mg ? pickBox(matPick.has(m.code), "matPick", `data-code="${esc(m.code)}"`) : ""}<td><div class="nm">${esc(m.name)}</div><div class="cd">${esc(m.code)}</div></td>
       <td class="r"><b class="q ${st}">${m.qty.toLocaleString()}</b> <span class="u">${esc(unit(m))}</span></td>
       <td class="r">${m.min > 0 ? m.min.toLocaleString() : '<span class="u">Not set</span>'}</td>
       <td><span class="sb ${st}">${st === "out" ? "Out of stock" : st === "low" ? "Low" : "In stock"}</span></td>
@@ -678,6 +682,27 @@ Object.assign(A, {
   stockSort: ds => { const k = ds.k; stockSort = stockSort.k === k ? { k, d: -stockSort.d } : { k, d: 1 }; renderStockDesk(); },
   stockChip: ds => { stockChip = ds.c; stockAll = false; renderStockDesk(); },
   stockAll: () => { stockAll = true; renderStockDesk(); },
+  matPick: ds => { matPick.has(ds.code) ? matPick.delete(ds.code) : matPick.add(ds.code); renderStockDesk(); },
+  matPickAll: () => {
+    const shown = [...document.querySelectorAll("#v-stock tr[data-code]")].map(r => r.dataset.code);
+    const all = shown.length && shown.every(c => matPick.has(c));
+    shown.forEach(c => (all ? matPick.delete(c) : matPick.add(c))); renderStockDesk();
+  },
+  matPickClear: () => { matPick.clear(); renderStockDesk(); },
+  matDelMany: () => {
+    const codes = [...matPick].filter(c => S.materials[c]);
+    if (!codes.length) { matPick.clear(); return renderStockDesk(); }
+    modal(`<h3>Delete ${codes.length} material${codes.length === 1 ? "" : "s"}?</h3>
+      <p class="meta">They're removed from Stock at every location. Their scans stay in History. This can't be undone.</p>
+      <div class="lines" style="max-height:220px;overflow:auto">${codes.map(c => `<div>${esc(S.materials[c].name)} <span class="meta">${esc(c)}</span></div>`).join("")}</div><div class="err"></div>
+      <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn danger">Delete ${codes.length}</button></div>`,
+      async () => {
+        // One request, so they're all deleted or none are.
+        await ok(sb.from("materials").delete().in("code", codes));
+        matPick.clear(); if (codes.includes(stockSel)) stockSel = null;
+        await loadAll(); closeModal(); toast(`Deleted ${codes.length} material${codes.length === 1 ? "" : "s"}.`); refresh();
+      });
+  },
 });
 
 function stockPanel(last) {
