@@ -410,24 +410,35 @@ function importFlow(file) {
     if (rows.length < 2) return toast("That file has no rows.", true);
     const head = rows[0].map(h => h.trim().toLowerCase());
     const col = (...n) => head.findIndex(h => n.includes(h));
-    const ci = col("code"), ni = col("name"), qi = col("count", "qty", "quantity", "on hand"), ui = col("unit"), mi = col("low stock at", "min", "minimum"), li = col("location");
+    const ci = col("code", "item", "item code", "part", "part number", "part #", "item #", "sku"), ni = col("name", "description", "item description", "desc"),
+      qi = col("count", "qty", "quantity", "on hand", "qty on hand", "on hand qty", "quantity on hand"), ui = col("unit", "uom", "units", "u/m"),
+      mi = col("low stock at", "min", "minimum", "reorder point", "restock at"), li = col("location");
+    // "1,250" or "250.0 ft" -> 1250 / 250. Blank or text -> null.
+    const num = v => { const s = String(v ?? "").replace(/[,\s$]/g, ""); if (s === "") return null; const n = Math.round(parseFloat(s)); return Number.isNaN(n) ? null : n; };
     if (ci < 0) return toast("The file needs a Code column.", true);
     const byName = {}; S.locs.forEach(l => (byName[l.name.trim().toLowerCase()] = l.id));
-    const bad = new Set(), plan = {};
-    rows.slice(1).forEach(row => {
-      const code = norm(row[ci]); if (!code) return;
+    const bad = new Set(), plan = {}, skipped = [], dupes = [];
+    rows.slice(1).forEach((row, i) => {
+      if (row.every(c => !String(c ?? "").trim())) return;
+      const code = norm(row[ci]);
+      // Every row that doesn't make it in is listed in the preview, so nothing goes missing quietly.
+      if (!code) { skipped.push(`Row ${i + 2}: no code${ni >= 0 && row[ni] ? " (" + row[ni].trim() + ")" : ""}`); return; }
       const ln = li >= 0 ? (row[li] || "").trim() : "";
       const loc = ln ? byName[ln.toLowerCase()] : S.cur;
       if (!loc) { bad.add(ln); return; }
-      const cnt = qi >= 0 && row[qi]?.trim() !== "" ? parseInt(row[qi], 10) : null;
-      const min = mi >= 0 && row[mi]?.trim() !== "" ? parseInt(row[mi], 10) : null;
-      plan[code + "|" + loc] = { code, loc, name: ni >= 0 ? row[ni].trim() : "", unit: ui >= 0 ? row[ui].trim() : "", min: Number.isNaN(min) ? null : min, cnt: Number.isNaN(cnt) ? null : cnt };
+      const cnt = qi >= 0 ? num(row[qi]) : null, min = mi >= 0 ? num(row[mi]) : null;
+      if (cnt !== null && cnt < 0) { skipped.push(`Row ${i + 2}: ${code} has a negative count (${row[qi]})`); return; }
+      const key = code + "|" + loc;
+      if (plan[key]) dupes.push(`Row ${i + 2}: ${code} is listed more than once. The last row wins.`);
+      plan[key] = { code, loc, name: ni >= 0 ? (row[ni] || "").trim() : "", unit: ui >= 0 ? (row[ui] || "").trim() : "", min, cnt };
     });
     if (bad.size) return toast(`Unknown location in the file: ${[...bad].join(", ")}. Use the exact location names.`, true);
     const list = Object.values(plan);
     const codes = [...new Set(list.map(p => p.code))];
     const fresh = codes.filter(c => !S.materials[c]).length;
-    modal(`<h3>Import preview</h3><p class="meta">${codes.length} materials (${fresh} new, ${codes.length - fresh} existing) across ${new Set(list.map(p => p.loc)).size} location(s). Rows without a Location go to ${esc(curName())}. Counts replace what's on hand and show in History as count fixes.</p><div class="err"></div>
+    modal(`<h3>Import preview</h3><p class="meta">${codes.length} materials (${fresh} new, ${codes.length - fresh} existing) across ${new Set(list.map(p => p.loc)).size} location(s). Rows without a Location go to ${esc(curName())}. Counts replace what's on hand and show in History as count fixes.</p>
+      ${skipped.length || dupes.length ? `<div class="note bad" style="max-height:200px;overflow:auto"><b>${skipped.length} row${skipped.length === 1 ? "" : "s"} won't import${dupes.length ? `, ${dupes.length} duplicate${dupes.length === 1 ? "" : "s"}` : ""}</b><br>${[...skipped, ...dupes].map(esc).join("<br>")}</div>` : ""}
+      ${qi < 0 ? '<div class="note bad">No Count column found, so no counts will change. Name the column Count, Qty or On hand.</div>' : ""}<div class="err"></div>
       <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Import</button></div>`, async () => {
       const first = {}; list.forEach(p => { first[p.code] ||= p; });
       const news = codes.filter(c => !S.materials[c]).map(c => first[c]);
