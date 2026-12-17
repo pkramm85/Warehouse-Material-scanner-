@@ -10,8 +10,6 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="C&D Scanner">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Material Scanner">
 <title>Material Scanner | Carr &amp; Duff</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
@@ -136,5 +134,9 @@
 <script src="slips.js?v=20261217071438"></script>
 <script src="desk.js?v=20261217071438"></script>
 <script src="tools.js?v=20261217071438"></script>
+<script>
+// Register the service worker so phones can install the app (Add to Home Screen / Install app).
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+</script>
 </body>
 </html>
