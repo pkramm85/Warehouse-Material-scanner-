@@ -2,6 +2,8 @@
 /* Desktop (website) layouts for History and Counts. Phones keep the card layouts in app.js. */
 
 let histAll = false, cntFilter = "all";
+// History rows checked for bulk remove. Only rows this person could remove one at a time can be checked.
+const histPick = new Set();
 
 // ---------- HISTORY ----------
 function renderHistoryDesk() {
@@ -19,8 +21,8 @@ function renderHistoryDesk() {
       <div class="row">${mg ? '<button class="btn light sm" data-act="exportHist">Export CSV</button>' : ""}</div></div>
     <div class="stk-bar"><div class="stk-q"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="histQ" placeholder="Search material, code, job or person" value="${esc(histQ)}" autocomplete="off"></div>
       <div class="stk-chips">${chip("all", "All")}${chip("in", "In")}${chip("out", "Out")}${chip("transfer", "Transfers")}${chip("fix", "Fixes")}</div></div>
-    <div class="stk-card"><div class="stk-scroll"><table class="stk-t"><thead><tr><th>When</th><th>Material</th><th>Type</th><th class="r">Change</th><th class="r">Balance</th><th>Job / note</th><th>Person</th><th></th></tr></thead><tbody>
-    ${shown.map(s => { const k = kindOf(s); return `<tr style="cursor:default"><td><div>${day(s.ts)}</div><div class="cd">${tm(s.ts)}</div></td>
+    <div class="stk-card"><div class="stk-scroll">${histPick.size ? `<div class="pickbar card" style="display:flex;gap:10px;align-items:center;padding:10px 14px;margin:0 0 10px"><b>${histPick.size} selected</b><span class="meta" style="flex:1">Removing a scan reverses it: stock goes back to what it was before. Scans on a pack slip can't be removed here.</span><button class="btn light sm" data-act="histPickClear">Clear</button><button class="btn danger sm" data-act="histDelMany">Remove selected</button></div>` : ""}<table class="stk-t"><thead><tr>${mg ? pickHead(shown.some(canPick) && shown.filter(canPick).every(s => histPick.has(s.id)), "histPickAll") : ""}<th>When</th><th>Material</th><th>Type</th><th class="r">Change</th><th class="r">Balance</th><th>Job / note</th><th>Person</th><th></th></tr></thead><tbody>
+    ${shown.map(s => { const k = kindOf(s); return `<tr style="cursor:default" data-id="${s.id}">${mg ? (canPick(s) ? pickBox(histPick.has(s.id), "histPick", `data-id="${s.id}"`) : "<td></td>") : ""}<td><div>${day(s.ts)}</div><div class="cd">${tm(s.ts)}</div></td>
       <td><div class="nm">${esc(s.name)}</div><div class="cd">${esc(s.code)}</div></td>
       <td><span class="sb h-${k}">${TL[k]}</span></td>
       <td class="r"><b class="q ${s.delta >= 0 ? "ok" : "out"}">${s.delta >= 0 ? "+" : ""}${s.delta.toLocaleString()}</b> <span class="u">${esc(s.unit || "")}</span></td>
@@ -47,7 +49,34 @@ function renderCountsDesk(v) {
       <td><span class="sb c-${c.status}">${st[c.status] || esc(c.status)}</span></td><td>${esc(c.by || "")}</td><td>${when(c.ts)}</td></tr>`).join("")}
     </tbody></table>${rows.length ? "" : `<div class="empty"><b>No counts yet</b>${mg ? "Start a count, pick the materials, then count what is on the shelf." : "A manager starts a count, then it shows up here."}</div>`}</div></div></div>`;
 }
+// Pack-slip scans are undone by rejecting or cancelling the slip, so they can't be picked.
+const canPick = s => canUndo(s) && !s.reqId;
 Object.assign(A, {
+  histPick: ds => { histPick.has(ds.id) ? histPick.delete(ds.id) : histPick.add(ds.id); renderHistoryDesk(); },
+  histPickAll: () => {
+    const ids = [...document.querySelectorAll("#v-history td.pk[data-id]")].map(td => td.dataset.id);
+    const all = ids.length && ids.every(i => histPick.has(i));
+    ids.forEach(i => (all ? histPick.delete(i) : histPick.add(i))); renderHistoryDesk();
+  },
+  histPickClear: () => { histPick.clear(); renderHistoryDesk(); },
+  histDelMany: () => {
+    const list = S.scans.filter(s => histPick.has(s.id));
+    if (!list.length) { histPick.clear(); return renderHistoryDesk(); }
+    modal(`<h3>Remove ${list.length} scan${list.length === 1 ? "" : "s"}?</h3>
+      <p class="meta">Each one is reversed, the same as Remove this scan: stock goes back and the entry leaves History. This can't be undone.</p>
+      <div class="lines" style="max-height:220px;overflow:auto">${list.map(s => `<div>${label(s)} &middot; ${esc(s.name)} <span class="meta">&middot; ${when(s.ts)}</span></div>`).join("")}</div><div class="err"></div>
+      <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn danger">Remove ${list.length}</button></div>`,
+      async () => {
+        // Newest first, so each reversal sees the stock it expects. Keep going past failures and report them.
+        const bad = [];
+        for (const s of [...list].sort((a, b) => b.ts - a.ts)) {
+          try { await rpc("undo_scan", { p_id: s.id }); histPick.delete(s.id); } catch (e) { bad.push(`${s.name}: ${friendly(e)}`); }
+        }
+        await loadAll(); refresh();
+        if (bad.length) return mErr($("#modal form"), `${list.length - bad.length} removed. ${bad.length} couldn't be: ${bad.join(" | ")}`);
+        histPick.clear(); closeModal(); toast(`Removed ${list.length} scan${list.length === 1 ? "" : "s"}.`);
+      });
+  },
   histAll: () => { histAll = true; renderHistoryDesk(); },
   cntChip: d => { cntFilter = d.c; renderCounts(); },
 });
