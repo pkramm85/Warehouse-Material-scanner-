@@ -197,7 +197,17 @@ Object.assign(A, {
       <div class="row"><button type="button" class="btn dark" data-act="mclose">Close</button></div>`);
   },
   printChoice: d => printChoice(d.id),
-  printLabels: async d => { const c = Math.min(10, Math.max(1, parseInt($("#labelCopies")?.value, 10) || 1)); await printSlip(d.id, "labels", c); },
+  printLabels: async d => {
+    const s = getSlip(d.id), inp = $("#labelCount");
+    const n = inp ? parseInt(inp.value, 10) : s.box_count;
+    if (!(n >= 1 && n <= 99)) return mErr($("#modal form"), "Enter how many labels (1 to 99).");
+    // Changing the number of labels changes the box count, so the Load tab expects that many boxes.
+    if (n !== s.box_count) {
+      try { await rpc("set_box_count", { p_slip: s.id, p_count: n }); await loadAll(); refresh(); }
+      catch (e) { return mErr($("#modal form"), friendly(e)); }
+    }
+    await printSlip(d.id, "labels");
+  },
   printSlip: async d => { await printSlip(d.id, "slip"); },
 });
 
@@ -205,15 +215,17 @@ function printChoice(id, justApproved) {
   const s = getSlip(id);
   modal(`<h3>${justApproved ? "Approved. Print now" : "Print"} ${esc(s.slip_no)}</h3>${slipHead(s)}
     <p class="meta">${justApproved ? "Truck: " + esc(s.truck_name || "") + ". " : ""}Box labels go to the 4&times;6 label printer. The pack slip goes to a regular printer for Samsara routing.</p>
-    <label>Copies of each box label (e.g. 2 for a wire tag)<input id="labelCopies" type="number" inputmode="numeric" min="1" max="10" value="1"></label>
+    ${s.status === "approved" ? `<label>Number of boxes (one label each: 1 of ${s.box_count}, 2 of ${s.box_count}...)<input id="labelCount" type="number" inputmode="numeric" min="1" max="99" value="${s.box_count}"></label>` : ""}
     <button type="button" class="btn dark block" style="margin-top:14px" data-act="printLabels" data-id="${s.id}" id="printLabelsBtn"></button>
+    <div class="err"></div>
     <button type="button" class="btn light block" style="margin-top:10px" data-act="printSlip" data-id="${s.id}">Print pack slip</button>
     <div class="row"><button type="button" class="btn light" data-act="mclose">${justApproved ? "Later" : "Close"}</button></div>`);
-  // The button shows the total that will print: boxes x copies.
-  const cp = $("#labelCopies"), btn = $("#printLabelsBtn");
-  const lbl = () => { const c = Math.min(10, Math.max(1, parseInt(cp.value, 10) || 1)), n = s.box_count * c;
-    btn.textContent = `Print ${n} label${n === 1 ? "" : "s"}` + (c > 1 ? ` (${c} per box)` : ""); };
-  cp.oninput = lbl; lbl();
+  // The button shows how many labels will print. Each one is "n of total".
+  const cp = $("#labelCount"), btn = $("#printLabelsBtn");
+  const lbl = () => { const n = cp ? parseInt(cp.value, 10) || 0 : s.box_count;
+    btn.textContent = `Print ${n} box label${n === 1 ? "" : "s"}`;
+    if (cp) cp.previousSibling.textContent = `Number of boxes (one label each: 1 of ${n || "?"}, 2 of ${n || "?"}...)`; };
+  if (cp) cp.oninput = lbl; lbl();
 }
 
 // ---------- printing ----------
@@ -227,10 +239,9 @@ function printDoc(html, pageCss) {
   setTimeout(() => window.print(), 80);
 }
 const bar = (code, h) => { try { return Code128.svg(code, { module: 2, height: h }); } catch { return ""; } };
-// copies: how many identical labels to print for each box (box 1, box 1, box 2, box 2...).
-function labelSheet(s, copies = 1) {
-  return Array.from({ length: s.box_count * copies }, (_, i) => {
-    const n = Math.floor(i / copies) + 1;
+function labelSheet(s) {
+  return Array.from({ length: s.box_count }, (_, i) => {
+    const n = i + 1;
     return `<div class="bl"><div class="bl-top"><span>CARR &amp; DUFF</span><b>${esc(s.slip_no)}</b></div>
       <div class="bl-job">${esc(s.job)}</div>
       <div class="bl-row"><small>Foreman</small>${esc(s.foreman || "")}</div>
@@ -254,10 +265,10 @@ async function slipSheet(s) {
     ${s.note ? `<p class="ps-n">Note: ${esc(s.note)}</p>` : ""}
     <p class="ps-n">Samsara: type ${esc(s.slip_no)} into the stop notes.</p></div>`;
 }
-async function printSlip(id, kind, copies = 1) {
+async function printSlip(id, kind) {
   const s = getSlip(id);
   const prior = await rpc("log_print", { p_slip: s.id, p_kind: kind });
-  if (kind === "labels") printDoc(labelSheet(s, copies), "@page { size: 4in 6in; margin: 0; }");
+  if (kind === "labels") printDoc(labelSheet(s), "@page { size: 4in 6in; margin: 0; }");
   else printDoc(await slipSheet(s), "@page { size: letter; margin: 0.5in; }");
   if (prior > 0) toast("Reprint logged.");
 }
