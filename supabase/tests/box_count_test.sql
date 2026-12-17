@@ -76,7 +76,7 @@ select t.as_user('a0000000-0000-0000-0000-000000000002');
 select t.expect_error('1c 0 is refused', $q$ select public.set_box_count(t.get('s1')::uuid, 0) $q$, '1 to 99');
 select public.set_box_count(t.get('s1')::uuid, 3);
 select t.expect('1d box count now 3', t.boxes('s1') = 3);
-select t.expect('1e change is in slip history', exists (select 1 from public.slip_events where slip_id = t.get('s1')::uuid and event = 'box_count_changed' and detail = 'from 1 to 3'));
+select t.expect('1e change is in slip history', exists (select 1 from public.slip_events where slip_id = t.get('s1')::uuid and event = 'box_count_changed' and detail = 'labels from 1 to 3'));
 
 -- loading uses the new count
 select t.as_user('a0000000-0000-0000-0000-000000000004');

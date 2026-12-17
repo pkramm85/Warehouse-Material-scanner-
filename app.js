@@ -526,7 +526,7 @@ function reqModal() {
       <label>Site address<input id="rq_address" value="${esc(d.address || "")}" autocomplete="off" required></label>
       <label>Site notes (optional)<input id="rq_siteNotes" value="${esc(d.siteNotes || "")}" autocomplete="off"></label>
       <div class="row"><label class="grow" style="min-width:0">Needed by<input id="rq_needed" type="datetime-local" value="${esc(d.needed || defaultNeeded())}" required></label>
-      <label style="flex:0 0 96px">Boxes<input id="rq_boxes" type="number" inputmode="numeric" min="1" max="99" value="${esc(d.boxes || 1)}" required></label></div>
+      <label style="flex:0 0 96px">Labels<input id="rq_boxes" type="number" inputmode="numeric" min="1" max="99" value="${esc(d.boxes || 1)}" required></label></div>
       <datalist id="foremenList">${S.foremen.map(n => `<option value="${esc(n)}">`).join("")}</datalist></div>` : `<button type="button" class="btn light sm" style="margin-top:8px" data-act="rqLoad">Load what's out on this job</button>`}
     <label>Add material (scan or type a code or name)</label>
     <div class="row" style="margin-top:6px"><input id="rqCode" class="grow" list="matlist" autocomplete="off" placeholder="Type a code or name"><button type="button" class="btn light" data-act="rqCam">${d.cam ? "Stop camera" : "Scan"}</button></div>
@@ -550,7 +550,7 @@ function reqModal() {
         if (!(draft.address || "").trim()) return mErr(f, "Enter the site address.");
         if (!draft.needed) return mErr(f, "Enter the needed-by date and time.");
         const boxes = parseInt(draft.boxes, 10);
-        if (!(boxes >= 1 && boxes <= 99)) return mErr(f, "Enter how many boxes (1 to 99).");
+        if (!(boxes >= 1 && boxes <= 99)) return mErr(f, "Enter how many labels (1 to 99).");
         const tl = draft.tools || [];
         const r = await rpc(tl.length ? "create_slip_with_tools" : "create_slip", { ...(tl.length ? { p_tools: tl } : {}), p_location: S.cur, p_job: draft.job.trim(), p_lines: lines, p_box_count: boxes, p_needed_by: new Date(draft.needed).toISOString(),
           p_foreman: draft.foreman.trim(), p_address: draft.address.trim(), p_site_notes: (draft.siteNotes || "").trim(), p_note: (draft.note || "").trim() });
