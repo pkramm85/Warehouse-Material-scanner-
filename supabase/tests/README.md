@@ -10,3 +10,5 @@ The last lines print how many checks passed and failed. Slip tests: 78 of 78 pas
 Admin self-approve tests (010): add `-f supabase/006_tools.sql -f supabase/008_slip_tools.sql -f supabase/010_admin_self_approve.sql -f supabase/tests/admin_self_test.sql`. 11 of 11 pass. With 010 applied, the slip, tool and slip-tool suites still pass (78, 27, 20).
 
 Box count tests (011): add `-f supabase/011_box_count.sql -f supabase/tests/box_count_test.sql`. 10 of 10 pass.
+
+Close-out tests (012): add `-f supabase/012_close_out.sql -f supabase/tests/close_out_test.sql`. 18 of 18 pass.

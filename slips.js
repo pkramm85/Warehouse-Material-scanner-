@@ -3,9 +3,9 @@
    Loaded after app.js and shares its helpers ($, S, rpc, modal ...).
    The database (supabase/005_pack_slips.sql) enforces every rule; this file only shows or hides buttons. */
 
-const STATUS = { staged: "Staged", approved: "Approved", loaded: "Loaded", rejected: "Rejected", cancel_requested: "Cancel waiting", cancelled: "Cancelled" };
+const STATUS = { staged: "Staged", approved: "Approved", loaded: "Loaded", completed: "Completed", rejected: "Rejected", cancel_requested: "Cancel waiting", cancelled: "Cancelled" };
 const REASONS = { incorrect_material: "Incorrect material pulled", wrong_quantity: "Wrong quantity", damaged: "Damaged material", missing_job_details: "Missing or wrong job details", other: "Other (add a note)" };
-const BADGE = { staged: "wait", approved: "info", loaded: "good", rejected: "bad", cancel_requested: "bad", cancelled: "" };
+const BADGE = { staged: "wait", approved: "info", loaded: "good", completed: "", rejected: "bad", cancel_requested: "bad", cancelled: "" };
 const OPEN = ["staged", "approved", "rejected", "cancel_requested"];
 
 // ---------- data ----------
@@ -22,13 +22,16 @@ async function loadSlips() {
   S.timers = { remind: t.remind_minutes ?? 30, escalate: t.escalate_minutes ?? 60 };
   if (!S.cur) { S.slips = []; S.boxes = {}; S.waiting = []; return; }
   S.slips = await ok(sb.from("pack_slips").select("*").eq("location_id", S.cur).order("created_at", { ascending: false }).limit(300));
-  const ids = S.slips.filter(s => s.status === "approved" || (s.status === "loaded" && s.override_state)).map(s => s.id);
+  const ids = S.slips.filter(s => s.status === "approved" || s.status === "loaded").map(s => s.id);
   S.boxes = {};
   if (ids.length) (await ok(sb.from("slip_boxes").select("*").in("slip_id", ids))).forEach(b => (S.boxes[b.slip_id] ||= []).push(b));
   S.waiting = isManager() ? ((await rpc("waiting_items")) || []).filter(w => w.location_id === S.cur) : [];
 }
 const slipOf = id => S.slips.find(s => s.id === id);
 const boxesOf = s => (S.boxes[s.id] || []).length;
+// Who scanned the labels onto the truck. Saved on the slip at close out; read from the scans before that.
+const loadedBy = s => s.loaded_by_name || [...new Set((S.boxes[s.id] || []).map(b => b.scanned_by_name))].join(", ") || s.override_by_name || "";
+const closable = () => S.slips.filter(s => s.status === "loaded" && s.override_state !== "pending");
 const waitOf = s => S.waiting.find(w => w.slip_id === s.id);
 const slipTools = s => (S.tco || []).filter(c => c.slip_id === s.id).map(c => ({ c, t: S.tools.find(t => t.id === c.tool_id) })).filter(x => x.t);
 const linesOf = s => S.scans.filter(x => x.reqId === s.req_id && x.delta < 0);
@@ -55,18 +58,18 @@ let slipFilter = "open";
 function renderJobs() {
   const q = jobQ.toLowerCase();
   const f = { open: s => OPEN.includes(s.status) || (s.status === "loaded" && s.override_state === "pending"), staged: s => s.status === "staged", approved: s => s.status === "approved",
-    rejected: s => s.status === "rejected" || s.status === "cancel_requested", loaded: s => s.status === "loaded", all: () => true }[slipFilter];
+    rejected: s => s.status === "rejected" || s.status === "cancel_requested", loaded: s => s.status === "loaded", completed: s => s.status === "completed", all: () => true }[slipFilter];
   const rows = S.slips.filter(s => f(s) && (!q || [s.job, s.slip_no, s.foreman, s.address].join(" ").toLowerCase().includes(q)));
   const waiting = S.waiting.length ? `<div class="card wait-card"><h3>Waiting on you</h3><p class="meta">${S.waiting.length} item${S.waiting.length === 1 ? "" : "s"} need${S.waiting.length === 1 ? "s" : ""} an answer.</p>
     ${S.waiting.map(w => `<div class="item"><div><div class="nm">${esc(w.slip_no)} &middot; ${esc(w.job)}</div><div class="meta">${esc(w.action)} &middot; ${esc(waitText(w))}</div></div><span class="badge ${w.level >= 2 ? "bad" : w.level === 1 ? "wait" : ""}">${w.level >= 2 ? "Escalated" : w.level === 1 ? "Overdue" : "New"}</span></div>`).join("")}</div>` : "";
-  const FILTERS = [["open", "Open"], ["staged", "Staged"], ["approved", "Approved"], ["rejected", "Problems"], ["loaded", "Loaded"], ["all", "All"]];
+  const FILTERS = [["open", "Open"], ["staged", "Staged"], ["approved", "Approved"], ["rejected", "Problems"], ["loaded", "Loaded"], ["completed", "Completed"], ["all", "All"]];
   const cnt = { open: 0, staged: 0, approved: 0, problems: 0 };
   S.slips.forEach(x => { if (x.status === "staged") cnt.staged++; if (x.status === "approved") cnt.approved++; if (x.status === "rejected" || x.status === "cancel_requested") cnt.problems++; if (OPEN.includes(x.status) || (x.status === "loaded" && x.override_state === "pending")) cnt.open++; });
   const grid = `<div class="slipgrid">${rows.length ? rows.map(s => slipCard(s)).join("") : `<div class="empty"><b>${slipFilter === "open" ? "Nothing open" : "No slips here"}</b>Use Stage a slip to take material out against a job number like C-230545.</div>`}</div>`;
   if (isDesk()) {
     const kc = (cls, l, v, sub, k) => `<div class="kc ${cls}" data-act="sf" data-k="${k}" style="cursor:pointer"><div class="kl">${l}</div><div class="kv">${v}</div><div class="ksub">${sub}</div></div>`;
     $("#v-jobs").innerHTML = `<div class="stk"><div class="dhead"><div><div class="eyebrow">${esc(curName())}</div><h2>Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then each label is scanned onto the truck.</p></div>
-        <div class="row"><button class="btn light sm" data-act="rqNew" data-k="return">Return from job</button><button class="btn dark sm" data-act="rqNew" data-k="issue">+ Stage a slip</button></div></div>
+        <div class="row">${closeBtn("sm")}<button class="btn light sm" data-act="eod">End of day</button><button class="btn light sm" data-act="rqNew" data-k="return">Return from job</button><button class="btn dark sm" data-act="rqNew" data-k="issue">+ Stage a slip</button></div></div>
       <div class="kp5" style="--kn:4">${kc("", "Open slips", cnt.open, "staged, approved or in review", "open")}${kc(cnt.staged ? "warn" : "", "Needs approval", cnt.staged, "staged, waiting on a manager", "staged")}${kc("", "Ready to load", cnt.approved, "approved, on the dock", "approved")}${kc(cnt.problems ? "crit" : "", "Problems", cnt.problems, "rejected or cancel waiting", "rejected")}</div>
       <div style="margin-top:14px">${waiting}</div>
       <div class="stk-bar"><div class="stk-q"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="jobQ" placeholder="Search job, slip, foreman or address" value="${esc(jobQ)}" autocomplete="off"></div>
@@ -75,6 +78,7 @@ function renderJobs() {
   } else {
     $("#v-jobs").innerHTML = `<h2 class="first">Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then each label is scanned onto the truck.</p>
     <div class="row"><button class="btn dark grow" data-act="rqNew" data-k="issue">Stage a slip</button><button class="btn light grow" data-act="rqNew" data-k="return">Return from job</button></div>
+    <div class="row" style="margin-top:8px">${closeBtn("grow")}<button class="btn light grow" data-act="eod">End of day</button></div>
     ${waiting}
     <div class="fchips">${FILTERS.map(([k, l]) => `<button data-act="sf" data-k="${k}" class="${slipFilter === k ? "on" : ""}">${l}</button>`).join("")}</div>
     <input id="jobQ" style="margin-top:12px" placeholder="Search job, slip, foreman or address" value="${esc(jobQ)}">
@@ -82,6 +86,9 @@ function renderJobs() {
   }
   $("#jobQ").oninput = e => { jobQ = e.target.value; const p = e.target.selectionStart; renderJobs(); const i = $("#jobQ"); i.focus(); i.setSelectionRange(p, p); };
 }
+
+// "Close out loaded (3)": only for managers, only when something can be closed.
+const closeBtn = cls => { const n = closable().length; return isManager() && n ? `<button class="btn dark ${cls}" data-act="closeOutMany">Close out loaded (${n})</button>` : ""; };
 
 function slipCard(s, why) {
   const mg = isManager(), ad = isAdmin(), mine = s.staged_by === S.me.id, w = waitOf(s);
@@ -93,8 +100,12 @@ function slipCard(s, why) {
     if (mg) acts.push(`<button class="btn dark sm" data-act="printChoice" data-id="${s.id}">Print labels &amp; slip</button>`);
     if (mg && n < s.box_count) acts.push(`<button class="btn light sm" data-act="overrideForm" data-id="${s.id}">Send out incomplete</button>`);
   } else if (s.status === "loaded") {
+    if (mg && s.override_state !== "pending") acts.push(`<button class="btn dark sm" data-act="closeOut" data-id="${s.id}">Close out</button>`);
     if (mg) acts.push(`<button class="btn light sm" data-act="printChoice" data-id="${s.id}">Reprint</button>`);
     if (ad && s.override_state === "pending") acts.push(`<button class="btn dark sm" data-act="reviewOverride" data-id="${s.id}">Review override</button>`);
+  } else if (s.status === "completed") {
+    if (mg) acts.push(`<button class="btn light sm" data-act="printChoice" data-id="${s.id}">Reprint</button>`);
+    if (ad) acts.push(`<button class="btn light sm" data-act="reopenForm" data-id="${s.id}">Reopen</button>`);
   } else if (s.status === "rejected") {
     if (ad) acts.push(`<button class="btn dark sm" data-act="reviewRejected" data-id="${s.id}">Review rejection</button>`);
   } else if (s.status === "cancel_requested") {
@@ -106,7 +117,8 @@ function slipCard(s, why) {
     : s.status === "staged" && !mg ? "Waiting for a manager to approve."
     : s.status === "rejected" && !ad ? "Held. An Admin reviews rejected slips."
     : s.status === "cancel_requested" && s.cancel_requested_by === S.me.id && !ad ? "Another manager signs off your cancel."
-    : s.status === "approved" && !mg ? "Approved. Scan the labels on the Load tab." : "";
+    : s.status === "approved" && !mg ? "Approved. Scan the labels on the Load tab."
+    : s.status === "loaded" && mg && s.override_state === "pending" ? "Can be closed out once an Admin approves the incomplete load." : "";
   return `<div class="card slip"><div class="top2"><div><h3>${esc(s.slip_no)} &middot; ${esc(s.job)}</h3>
       <div class="meta">${esc(s.foreman || "No foreman")} &middot; ${esc(s.address || "")}</div></div>
       <span class="badge ${BADGE[s.status]}">${STATUS[s.status]}</span></div>
@@ -115,6 +127,8 @@ function slipCard(s, why) {
     ${slipTools(s).length ? `<div class="lines tl"><div class="meta" style="margin:0 0 2px">Tools</div>${slipTools(s).map(({ c, t }) => `<div>${esc(t.name)} <span class="meta">${esc(t.code)}</span>${c.qty > 1 ? ` <b>&times;${c.qty}</b>` : ""}${c.returned_at ? ' <span class="meta">&middot; returned</span>' : ""}</div>`).join("")}</div>` : ""}
     ${s.site_notes ? `<div class="meta">Site notes: ${esc(s.site_notes)}</div>` : ""}
     ${s.status === "approved" ? `<div class="bar"><i style="width:${Math.round(100 * n / s.box_count)}%"></i></div><div class="meta">${n} of ${s.box_count} labels scanned${n > 0 && n < s.box_count ? " · incomplete" : ""}</div>` : ""}
+    ${["loaded", "completed"].includes(s.status) && s.loaded_at ? `<div class="meta" style="margin-top:6px">Loaded by ${esc(loadedBy(s))} &middot; ${when(s.loaded_at)}</div>` : ""}
+    ${s.status === "completed" ? `<div class="meta">Closed out by ${esc(s.completed_by_name || "")} &middot; ${when(s.completed_at)}</div>` : ""}
     ${s.status === "rejected" ? `<div class="note bad">${esc(reasonLine(s))}<br><small>by ${esc(s.rejected_by_name)} &middot; material stays held</small></div>` : ""}
     ${s.status === "cancel_requested" ? `<div class="note bad">Cancel asked by ${esc(s.cancel_requested_by_name)}: ${esc(s.cancel_reason)}<br><small>Material returns to stock when another manager signs off.</small></div>` : ""}
     ${s.override_state ? `<div class="note ${s.override_state === "approved" ? "" : "bad"}">Incomplete load ${s.override_state === "pending" ? "waiting for Admin approval" : s.override_state === "approved" ? "approved by " + esc(s.override_review_by_name) : "denied by " + esc(s.override_review_by_name)}<br><small>${esc(s.override_by_name)}: ${esc(s.override_reason)}</small></div>` : ""}
@@ -196,6 +210,19 @@ Object.assign(A, {
     modal(`<h3>${esc(s.slip_no)} activity</h3>${slipHead(s)}${ev.map(e => `<div class="item"><div><div class="nm" style="font-size:15px">${esc(e.event.replace(/_/g, " "))}</div><div class="meta">${esc(e.user_name)} &middot; ${when(e.ts)}${e.detail ? "<br>" + esc(e.detail) : ""}</div></div></div>`).join("") || '<div class="empty">No activity yet.</div>'}
       <div class="row"><button type="button" class="btn dark" data-act="mclose">Close</button></div>`);
   },
+  closeOut: d => closeOutForm([d.id]),
+  closeOutMany: () => closeOutForm(closable().map(s => s.id)),
+  reopenForm: d => {
+    const s = getSlip(d.id);
+    modal(`<h3>Reopen ${esc(s.slip_no)}?</h3>${slipHead(s)}<p class="meta">It goes back to Loaded. The note is saved in the slip's activity.</p>
+      <label>Why is it being reopened?<input name="note" required></label><div class="err"></div>
+      <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Reopen</button></div>`,
+      async fd => { await rpc("reopen_slip", { p_slip: s.id, p_note: fd.get("note") }); await loadAll(); closeModal(); toast(`${s.slip_no} reopened.`); refresh(); });
+  },
+  eod: () => eodForm(),
+  eodRun: () => eodRun(),
+  eodCsv: () => eodCsv(),
+  eodPrint: () => eodPrint(),
   printChoice: d => printChoice(d.id),
   printLabels: async d => {
     const s = getSlip(d.id), inp = $("#labelCount");
@@ -226,6 +253,71 @@ function printChoice(id, justApproved) {
     btn.textContent = `Print ${n} label${n === 1 ? "" : "s"}`;
     if (cp) cp.previousSibling.textContent = `Number of labels (1 of ${n || "?"}, 2 of ${n || "?"}...)`; };
   if (cp) cp.oninput = lbl; lbl();
+}
+
+// ---------- close out ----------
+// Checked slips move from Loaded to Completed. The database checks each one; all close or none do.
+function closeOutForm(ids) {
+  const list = ids.map(slipOf).filter(Boolean);
+  if (!list.length) return toast("Nothing is ready to close out.", true);
+  modal(`<h3>Close out ${list.length === 1 ? esc(list[0].slip_no) : list.length + " slips"}</h3>
+    <p class="meta">Closed-out slips move to Completed and show on the end-of-day report. They leave the Loaded list.</p>
+    ${list.map(s => `<label class="rd"><input type="checkbox" name="slip" value="${s.id}" checked> <b>${esc(s.slip_no)}</b> &middot; ${esc(s.job)}${s.truck_name ? " &middot; " + esc(s.truck_name) : ""} <span class="meta">&middot; loaded ${when(s.loaded_at)}</span></label>`).join("")}
+    <div class="err"></div>
+    <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Close out</button></div>`,
+    async fd => {
+      const pick = fd.getAll("slip");
+      if (!pick.length) return mErr($("#modal form"), "Check at least one slip.");
+      const n = await rpc("complete_slips", { p_slips: pick });
+      await loadAll(); closeModal(); toast(`Closed out ${n} slip${n === 1 ? "" : "s"}.`); refresh();
+    });
+}
+
+// ---------- end-of-day report ----------
+// Reads straight from the database by date, so it works for any day, not just the slips on screen.
+let eodRows = [], eodDate = "";
+const localDay = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+function eodForm() {
+  eodDate = eodDate || localDay(Date.now());
+  modal(`<h3>End of day</h3><p class="meta">Slips closed out at ${esc(curName())} on the day you pick.</p>
+    <label>Day<input type="date" id="eodDay" value="${eodDate}"></label>
+    <div id="eodOut" style="margin-top:12px"><div class="empty">Loading&hellip;</div></div>
+    <div class="row wrap"><button type="button" class="btn light" data-act="mclose">Close</button><button type="button" class="btn light" data-act="eodCsv">Export CSV</button><button type="button" class="btn dark" data-act="eodPrint">Print / Save as PDF</button></div>`);
+  $("#eodDay").onchange = () => eodRun();
+  eodRun();
+}
+async function eodRun() {
+  eodDate = $("#eodDay")?.value || localDay(Date.now());
+  const [y, m, d] = eodDate.split("-").map(Number), from = new Date(y, m - 1, d), to = new Date(y, m - 1, d + 1);
+  const out = $("#eodOut");
+  try {
+    const slips = await ok(sb.from("pack_slips").select("*").eq("location_id", S.cur).eq("status", "completed")
+      .gte("completed_at", from.toISOString()).lt("completed_at", to.toISOString()).order("completed_at"));
+    const reqs = slips.map(s => s.req_id).filter(Boolean);
+    const lines = reqs.length ? await ok(sb.from("scans").select("req_id,code,name,unit,delta").in("req_id", reqs).lt("delta", 0).order("name")) : [];
+    eodRows = slips.map(s => ({ s, lines: lines.filter(l => l.req_id === s.req_id) }));
+  } catch (e) { if (out) out.innerHTML = `<div class="empty">${esc(friendly(e))}</div>`; eodRows = []; return; }
+  if (!out) return;
+  out.innerHTML = eodRows.length ? `<p class="meta"><b>${eodRows.length}</b> slip${eodRows.length === 1 ? "" : "s"} closed out</p>` + eodRows.map(({ s, lines }) => `<div class="item"><div><div class="nm">${esc(s.slip_no)} &middot; ${esc(s.job)}</div>
+      <div class="meta">${esc(s.truck_name || "")} &middot; ${s.box_count} label${s.box_count === 1 ? "" : "s"} &middot; loaded by ${esc(s.loaded_by_name || "")} ${when(s.loaded_at)} &middot; closed by ${esc(s.completed_by_name || "")} ${when(s.completed_at)}</div>
+      <div class="meta">${lines.map(l => `${esc(l.name)} ${Math.abs(l.delta)} ${esc(l.unit)}`).join(" &middot; ")}</div></div></div>`).join("")
+    : '<div class="empty">Nothing was closed out that day.</div>';
+}
+const eodTable = () => [["Slip", "Job", "Foreman", "Address", "Truck", "Labels", "Needed by", "Staged by", "Approved by", "Loaded by", "Loaded at", "Closed out by", "Closed out at", "Incomplete load", "Materials"],
+  ...eodRows.map(({ s, lines }) => [s.slip_no, s.job, s.foreman || "", s.address || "", s.truck_name || "", s.box_count, new Date(s.needed_by).toLocaleString(),
+    s.staged_by_name || "", s.approved_by_name || "", s.loaded_by_name || "", s.loaded_at ? new Date(s.loaded_at).toLocaleString() : "",
+    s.completed_by_name || "", new Date(s.completed_at).toLocaleString(), s.override_state ? `${s.override_state}: ${s.override_reason || ""}` : "",
+    lines.map(l => `${l.name} ${Math.abs(l.delta)} ${l.unit}`).join("; ")])];
+function eodCsv() {
+  if (!eodRows.length) return mErr($("#modal form"), "Nothing to export for that day.");
+  download(`end-of-day-${eodDate}.csv`, toCSV(eodTable()));
+}
+function eodPrint() {
+  if (!eodRows.length) return mErr($("#modal form"), "Nothing to print for that day.");
+  const [head, ...rows] = eodTable(), keep = [0, 1, 4, 5, 9, 10, 11, 12, 14];
+  printDoc(`<div class="ps"><div class="ps-head"><div><div class="ps-t">END OF DAY</div><div class="ps-no">${esc(curName())} &middot; ${esc(eodDate)}</div></div><div>${rows.length} slip${rows.length === 1 ? "" : "s"} closed out</div></div>
+    <table class="ps-l"><tr>${keep.map(i => `<th>${esc(head[i])}</th>`).join("")}</tr>${rows.map(r => `<tr>${keep.map(i => `<td>${esc(r[i])}</td>`).join("")}</tr>`).join("")}</table></div>`,
+    "@page { size: letter landscape; margin: 0.4in; }");
 }
 
 // ---------- printing ----------
@@ -333,7 +425,7 @@ const fmtMin = m => (m == null ? "–" : m < 90 ? `${Math.round(m)} min` : m < 2
 
 function dashModel() {
   const now = Date.now(), today = dayStart(now), sl = S.slips;
-  const loaded = sl.filter(x => x.status === "loaded" && x.loaded_at);
+  const loaded = sl.filter(x => ["loaded", "completed"].includes(x.status) && x.loaded_at);
   const days = Array.from({ length: 14 }, (_, i) => { const t = today - (13 - i) * DAY; return { t, n: 0, label: new Date(t).toLocaleDateString([], { weekday: "short" }), date: new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) }; });
   loaded.forEach(x => { const i = days.findIndex(d => d.t === dayStart(x.loaded_at)); if (i >= 0) days[i].n++; });
   const wk = (from, to) => loaded.filter(x => +new Date(x.loaded_at) >= from && +new Date(x.loaded_at) < to);
@@ -531,21 +623,21 @@ function attention(s) {
 }
 function renderLoadBoard() {
   const v = $("#v-load"); v.classList.add("board");
-  const live = S.slips.filter(s => ["approved", "rejected", "cancel_requested", "loaded"].includes(s.status));
+  const live = S.slips.filter(s => ["approved", "rejected", "cancel_requested", "loaded", "completed"].includes(s.status));
   const flagged = live.filter(s => attention(s).length && !(s.status === "loaded" && !(s.override_state === "pending"))).sort((a, b) => new Date(a.needed_by) - new Date(b.needed_by));
   const ready = live.filter(s => s.status === "approved" && !attention(s).length).sort((a, b) => new Date(a.needed_by) - new Date(b.needed_by));
-  const done = live.filter(s => s.status === "loaded").sort((a, b) => new Date(b.loaded_at) - new Date(a.loaded_at)).slice(0, 25);
+  const done = live.filter(s => ["loaded", "completed"].includes(s.status)).sort((a, b) => new Date(b.loaded_at) - new Date(a.loaded_at)).slice(0, 25);
   const row = (s, extra) => `<tr><td><b>${esc(s.slip_no)}</b></td><td>${esc(s.job)}</td><td>${esc(s.foreman || "")}<div class="meta">${esc(s.address || "")}</div></td><td>${esc(s.truck_name || "")}</td><td>${when(s.needed_by)}</td><td>${extra}</td><td style="text-align:right"><button class="btn light sm" data-act="slipLog" data-id="${s.id}">Activity</button></td></tr>`;
   const prog = s => { const n = boxesOf(s); return `<div class="bar" style="width:110px;display:inline-block;vertical-align:middle;margin:0 8px 0 0"><i style="width:${Math.round(100 * n / s.box_count)}%"></i></div>${n} of ${s.box_count}`; };
   const table = (head, rows, empty) => rows.length ? `<div class="card" style="padding:4px 16px"><table class="lt"><tr>${head.map(h => `<th>${h}</th>`).join("")}<th></th></tr>${rows.join("")}</table></div>` : `<div class="empty">${empty}</div>`;
   v.innerHTML = `<h2 class="first">Load</h2><p class="sub">${esc(curName())} &middot; Labels are scanned on the mobile app. This is the log of what is waiting and what has gone out.</p>
-    <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi ${flagged.length ? "out" : ""}"><b>${flagged.length}</b><small>Needs attention</small></div><div class="kpi"><b>${ready.length}</b><small>Ready to load</small></div><div class="kpi good"><b>${S.slips.filter(s => s.status === "loaded" && new Date(s.loaded_at) >= new Date(new Date().setHours(0, 0, 0, 0))).length}</b><small>Loaded today</small></div></div>
+    <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi ${flagged.length ? "out" : ""}"><b>${flagged.length}</b><small>Needs attention</small></div><div class="kpi"><b>${ready.length}</b><small>Ready to load</small></div><div class="kpi good"><b>${S.slips.filter(s => ["loaded", "completed"].includes(s.status) && new Date(s.loaded_at) >= new Date(new Date().setHours(0, 0, 0, 0))).length}</b><small>Loaded today</small></div></div>
     <h2 class="dh">Needs attention</h2>
     ${flagged.length ? `<div class="slipgrid">${flagged.map(s => slipCard(s, attention(s).filter(x => /^Past its|^Incomplete:/.test(x)))).join("")}</div>` : '<div class="empty">Nothing needs attention.</div>'}
     <h2 class="dh">Ready to load</h2>
     ${table(["Slip", "Job", "Foreman / site", "Truck", "Needed by", "Labels"], ready.map(s => row(s, prog(s))), "Nothing is waiting to be loaded.")}
     <h2 class="dh">Recently loaded</h2>
-    ${table(["Slip", "Job", "Foreman / site", "Truck", "Needed by", "Loaded"], done.map(s => row(s, `${when(s.loaded_at)}${s.override_state ? ` <span class="badge ${s.override_state === "approved" ? "good" : "bad"}">Incomplete ${s.override_state}</span>` : ""}`)), "Nothing has been loaded yet.")}`;
+    ${table(["Slip", "Job", "Foreman / site", "Truck", "Needed by", "Loaded"], done.map(s => row(s, `${when(s.loaded_at)}${s.status === "completed" ? ' <span class="badge">Completed</span>' : ""}${s.override_state ? ` <span class="badge ${s.override_state === "approved" ? "good" : "bad"}">Incomplete ${s.override_state}</span>` : ""}`)), "Nothing has been loaded yet.")}`;
 }
 
 // ---------- STOCK (desktop data table) ----------
