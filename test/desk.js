@@ -16,13 +16,14 @@ function renderHistoryDesk() {
   const chip = (k, l) => `<button class="sch c-${k} ${histFilter === k ? "on" : ""}" data-act="hf" data-k="${k}">${l}<b>${cnt[k]}</b></button>`;
   const TL = { in: "In", out: "Out", transfer: "Transfer", fix: "Count fix" };
   const day = ts => new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" }), tm = ts => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const keep = keepScroll("#v-history");
   $("#v-history").innerHTML = `<div class="stk">
     <div class="dhead"><div><div class="eyebrow">${esc(curName())}</div><h2>History</h2><p class="sub">${S.scans.length.toLocaleString()} recent transactions · every check-in, check-out, transfer and count fix</p></div>
-      <div class="row">${mg ? '<button class="btn light sm" data-act="exportHist">Export CSV</button>' : ""}</div></div>
+      <div class="row">${mg ? pickBar("hist", histPick.size, "Remove selected") : ""}${mg ? '<button class="btn light sm" data-act="exportHist">Export CSV</button>' : ""}</div></div>
     <div class="stk-bar"><div class="stk-q"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="histQ" placeholder="Search material, code, job or person" value="${esc(histQ)}" autocomplete="off"></div>
       <div class="stk-chips">${chip("all", "All")}${chip("in", "In")}${chip("out", "Out")}${chip("transfer", "Transfers")}${chip("fix", "Fixes")}</div></div>
-    <div class="stk-card"><div class="stk-scroll">${histPick.size ? `<div class="pickbar card" style="display:flex;gap:10px;align-items:center;padding:10px 14px;margin:0 0 10px"><b>${histPick.size} selected</b><span class="meta" style="flex:1">Removing a scan reverses it: stock goes back to what it was before. Scans on a pack slip can't be removed here.</span><button class="btn light sm" data-act="histPickClear">Clear</button><button class="btn danger sm" data-act="histDelMany">Remove selected</button></div>` : ""}<table class="stk-t"><thead><tr>${mg ? pickHead(shown.some(canPick) && shown.filter(canPick).every(s => histPick.has(s.id)), "histPickAll") : ""}<th>When</th><th>Material</th><th>Type</th><th class="r">Change</th><th class="r">Balance</th><th>Job / note</th><th>Person</th><th></th></tr></thead><tbody>
-    ${shown.map(s => { const k = kindOf(s); return `<tr style="cursor:default" data-id="${s.id}">${mg ? (canPick(s) ? pickBox(histPick.has(s.id), "histPick", `data-id="${s.id}"`) : "<td></td>") : ""}<td><div>${day(s.ts)}</div><div class="cd">${tm(s.ts)}</div></td>
+    <div class="stk-card"><div class="stk-scroll"><table class="stk-t"><thead><tr>${mg ? pickHead(shown.some(canPick) && shown.filter(canPick).every(s => histPick.has(s.id)), "histPickAll") : ""}<th>When</th><th>Material</th><th>Type</th><th class="r">Change</th><th class="r">Balance</th><th>Job / note</th><th>Person</th><th></th></tr></thead><tbody>
+    ${shown.map(s => { const k = kindOf(s); return `<tr style="cursor:default" data-id="${s.id}">${mg ? (canPick(s) ? pickBox(histPick.has(s.id), "histPick", `data-k="${s.id}"`) : "<td></td>") : ""}<td><div>${day(s.ts)}</div><div class="cd">${tm(s.ts)}</div></td>
       <td><div class="nm">${esc(s.name)}</div><div class="cd">${esc(s.code)}</div></td>
       <td><span class="sb h-${k}">${TL[k]}</span></td>
       <td class="r"><b class="q ${s.delta >= 0 ? "ok" : "out"}">${s.delta >= 0 ? "+" : ""}${s.delta.toLocaleString()}</b> <span class="u">${esc(s.unit || "")}</span></td>
@@ -32,6 +33,7 @@ function renderHistoryDesk() {
       <td class="ta">${canUndo(s) ? `<button class="link" data-act="undo" data-id="${s.id}" style="opacity:1;width:auto;height:auto;padding:4px 8px;color:var(--outink);font:600 12.5px Inter,sans-serif">Remove</button>` : ""}</td></tr>`; }).join("")}
     </tbody></table>${rows.length ? "" : `<div class="empty"><b>${S.scans.length ? "No matches" : "No scans yet"}</b>${S.scans.length ? "Try fewer words or a different filter." : "Scans show up here as soon as someone checks material in or out."}</div>`}</div>
     <div class="stk-foot"><span>Showing ${shown.length.toLocaleString()} of ${rows.length.toLocaleString()}</span>${rows.length > shown.length ? `<button class="btn light sm" data-act="histAll">Show all ${rows.length.toLocaleString()}</button>` : ""}</div></div></div>`;
+  keep();
   $("#histQ").oninput = e => { histQ = e.target.value; histAll = false; const p = e.target.selectionStart; renderHistoryDesk(); const i = $("#histQ"); i.focus(); i.setSelectionRange(p, p); };
 }
 
@@ -52,13 +54,14 @@ function renderCountsDesk(v) {
 // Pack-slip scans are undone by rejecting or cancelling the slip, so they can't be picked.
 const canPick = s => canUndo(s) && !s.reqId;
 Object.assign(A, {
-  histPick: ds => { histPick.has(ds.id) ? histPick.delete(ds.id) : histPick.add(ds.id); renderHistoryDesk(); },
+  histPick: (ds, el) => { const on = !histPick.has(ds.k); on ? histPick.add(ds.k) : histPick.delete(ds.k); setPick(el, on); syncPickBar("hist", histPick.size); syncPickHead("#v-history", histPick); },
   histPickAll: () => {
-    const ids = [...document.querySelectorAll("#v-history td.pk[data-id]")].map(td => td.dataset.id);
-    const all = ids.length && ids.every(i => histPick.has(i));
-    ids.forEach(i => (all ? histPick.delete(i) : histPick.add(i))); renderHistoryDesk();
+    const cells = [...document.querySelectorAll("#v-history td.pk[data-k]")];
+    const on = !(cells.length && cells.every(c => histPick.has(c.dataset.k)));
+    cells.forEach(c => { on ? histPick.add(c.dataset.k) : histPick.delete(c.dataset.k); setPick(c, on); });
+    syncPickBar("hist", histPick.size); syncPickHead("#v-history", histPick);
   },
-  histPickClear: () => { histPick.clear(); renderHistoryDesk(); },
+  histPickClear: () => { histPick.clear(); document.querySelectorAll("#v-history .pk").forEach(c => setPick(c, false)); syncPickBar("hist", 0); },
   histDelMany: () => {
     const list = S.scans.filter(s => histPick.has(s.id));
     if (!list.length) { histPick.clear(); return renderHistoryDesk(); }
