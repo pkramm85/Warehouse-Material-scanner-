@@ -65,7 +65,7 @@ function renderJobs() {
   const grid = `<div class="slipgrid">${rows.length ? rows.map(s => slipCard(s)).join("") : `<div class="empty"><b>${slipFilter === "open" ? "Nothing open" : "No slips here"}</b>Use Stage a slip to take material out against a job number like C-230545.</div>`}</div>`;
   if (isDesk()) {
     const kc = (cls, l, v, sub, k) => `<div class="kc ${cls}" data-act="sf" data-k="${k}" style="cursor:pointer"><div class="kl">${l}</div><div class="kv">${v}</div><div class="ksub">${sub}</div></div>`;
-    $("#v-jobs").innerHTML = `<div class="stk"><div class="dhead"><div><div class="eyebrow">${esc(curName())}</div><h2>Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then the boxes are scanned onto the truck.</p></div>
+    $("#v-jobs").innerHTML = `<div class="stk"><div class="dhead"><div><div class="eyebrow">${esc(curName())}</div><h2>Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then each label is scanned onto the truck.</p></div>
         <div class="row"><button class="btn light sm" data-act="rqNew" data-k="return">Return from job</button><button class="btn dark sm" data-act="rqNew" data-k="issue">+ Stage a slip</button></div></div>
       <div class="kp5" style="--kn:4">${kc("", "Open slips", cnt.open, "staged, approved or in review", "open")}${kc(cnt.staged ? "warn" : "", "Needs approval", cnt.staged, "staged, waiting on a manager", "staged")}${kc("", "Ready to load", cnt.approved, "approved, on the dock", "approved")}${kc(cnt.problems ? "crit" : "", "Problems", cnt.problems, "rejected or cancel waiting", "rejected")}</div>
       <div style="margin-top:14px">${waiting}</div>
@@ -73,7 +73,7 @@ function renderJobs() {
         <div class="stk-chips">${FILTERS.map(([k, l]) => `<button class="sch ${slipFilter === k ? "on" : ""}" data-act="sf" data-k="${k}">${l}</button>`).join("")}</div></div>
       ${grid}</div>`;
   } else {
-    $("#v-jobs").innerHTML = `<h2 class="first">Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then the boxes are scanned onto the truck.</p>
+    $("#v-jobs").innerHTML = `<h2 class="first">Jobs</h2><p class="sub">Stage material for a job. A different manager approves it, then each label is scanned onto the truck.</p>
     <div class="row"><button class="btn dark grow" data-act="rqNew" data-k="issue">Stage a slip</button><button class="btn light grow" data-act="rqNew" data-k="return">Return from job</button></div>
     ${waiting}
     <div class="fchips">${FILTERS.map(([k, l]) => `<button data-act="sf" data-k="${k}" class="${slipFilter === k ? "on" : ""}">${l}</button>`).join("")}</div>
@@ -106,15 +106,15 @@ function slipCard(s, why) {
     : s.status === "staged" && !mg ? "Waiting for a manager to approve."
     : s.status === "rejected" && !ad ? "Held. An Admin reviews rejected slips."
     : s.status === "cancel_requested" && s.cancel_requested_by === S.me.id && !ad ? "Another manager signs off your cancel."
-    : s.status === "approved" && !mg ? "Approved. Scan the boxes on the Load tab." : "";
+    : s.status === "approved" && !mg ? "Approved. Scan the labels on the Load tab." : "";
   return `<div class="card slip"><div class="top2"><div><h3>${esc(s.slip_no)} &middot; ${esc(s.job)}</h3>
       <div class="meta">${esc(s.foreman || "No foreman")} &middot; ${esc(s.address || "")}</div></div>
       <span class="badge ${BADGE[s.status]}">${STATUS[s.status]}</span></div>
-    <div class="meta" style="margin-top:6px">Needed ${when(s.needed_by)} &middot; ${s.box_count} box${s.box_count === 1 ? "" : "es"}${s.truck_name ? " &middot; " + esc(s.truck_name) : ""}</div>
+    <div class="meta" style="margin-top:6px">Needed ${when(s.needed_by)} &middot; ${s.box_count} label${s.box_count === 1 ? "" : "s"}${s.truck_name ? " &middot; " + esc(s.truck_name) : ""}</div>
     ${lines.length ? `<div class="lines">${lines.map(l => `<div>${esc(l.name)} <b>${Math.abs(l.delta)} ${esc(l.unit)}</b></div>`).join("")}</div>` : ""}
     ${slipTools(s).length ? `<div class="lines tl"><div class="meta" style="margin:0 0 2px">Tools</div>${slipTools(s).map(({ c, t }) => `<div>${esc(t.name)} <span class="meta">${esc(t.code)}</span>${c.qty > 1 ? ` <b>&times;${c.qty}</b>` : ""}${c.returned_at ? ' <span class="meta">&middot; returned</span>' : ""}</div>`).join("")}</div>` : ""}
     ${s.site_notes ? `<div class="meta">Site notes: ${esc(s.site_notes)}</div>` : ""}
-    ${s.status === "approved" ? `<div class="bar"><i style="width:${Math.round(100 * n / s.box_count)}%"></i></div><div class="meta">${n} of ${s.box_count} boxes scanned${n > 0 && n < s.box_count ? " · incomplete" : ""}</div>` : ""}
+    ${s.status === "approved" ? `<div class="bar"><i style="width:${Math.round(100 * n / s.box_count)}%"></i></div><div class="meta">${n} of ${s.box_count} labels scanned${n > 0 && n < s.box_count ? " · incomplete" : ""}</div>` : ""}
     ${s.status === "rejected" ? `<div class="note bad">${esc(reasonLine(s))}<br><small>by ${esc(s.rejected_by_name)} &middot; material stays held</small></div>` : ""}
     ${s.status === "cancel_requested" ? `<div class="note bad">Cancel asked by ${esc(s.cancel_requested_by_name)}: ${esc(s.cancel_reason)}<br><small>Material returns to stock when another manager signs off.</small></div>` : ""}
     ${s.override_state ? `<div class="note ${s.override_state === "approved" ? "" : "bad"}">Incomplete load ${s.override_state === "pending" ? "waiting for Admin approval" : s.override_state === "approved" ? "approved by " + esc(s.override_review_by_name) : "denied by " + esc(s.override_review_by_name)}<br><small>${esc(s.override_by_name)}: ${esc(s.override_reason)}</small></div>` : ""}
@@ -138,7 +138,7 @@ Object.assign(A, {
     const s = getSlip(d.id), trucks = S.trucks.filter(t => t.active);
     if (!trucks.length) return toast("An Admin needs to add the fleet list first (Organization tab).", true);
     const f = modal(`<h3>Approve ${esc(s.slip_no)}</h3>${slipHead(s)}
-      <p class="meta">Check the material matches the request, then pick the truck. Approving unlocks the box labels and pack slip.</p>
+      <p class="meta">Check the material matches the request, then pick the truck. Approving unlocks the labels and pack slip.</p>
       <label>Truck<select name="truck" required>${trucks.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select></label><div class="err"></div>
       <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Approve</button></div>`,
       async fd => { await rpc("approve_slip", { p_slip: s.id, p_truck: fd.get("truck") }); await loadAll(); refresh(); printChoice(s.id, true); });
@@ -178,14 +178,14 @@ Object.assign(A, {
   declineCancel: async d => { const note = ($("#modal [name=note]")?.value || "").trim(); await rpc("decline_cancel", { p_slip: d.id, p_note: note }); await after("Cancel declined."); },
   overrideForm: d => {
     const s = getSlip(d.id), n = boxesOf(s);
-    modal(`<h3>Send out incomplete?</h3>${slipHead(s)}<p class="meta">${n} of ${s.box_count} boxes scanned. The slip is marked Loaded and flagged. An Admin has to approve it.</p>
+    modal(`<h3>Send out incomplete?</h3>${slipHead(s)}<p class="meta">${n} of ${s.box_count} labels scanned. The slip is marked Loaded and flagged. An Admin has to approve it.</p>
       <label>Why is it going out incomplete?<input name="reason" placeholder="e.g. rest comes direct from supply house" required></label><div class="err"></div>
       <div class="row"><button type="button" class="btn light" data-act="mclose">Cancel</button><button class="btn dark">Mark Loaded</button></div>`,
       async fd => { await rpc("override_load", { p_slip: s.id, p_reason: (fd.get("reason") || "").trim() }); await after("Marked Loaded. Waiting for Admin approval."); });
   },
   reviewOverride: d => {
     const s = getSlip(d.id);
-    modal(`<h3>Incomplete load</h3>${slipHead(s)}<div class="note bad">${esc(s.override_by_name)}: ${esc(s.override_reason)}<br><small>${boxesOf(s)} of ${s.box_count} boxes scanned</small></div>
+    modal(`<h3>Incomplete load</h3>${slipHead(s)}<div class="note bad">${esc(s.override_by_name)}: ${esc(s.override_reason)}<br><small>${boxesOf(s)} of ${s.box_count} labels scanned</small></div>
       <label>Note<input name="note"></label><div class="err"></div>
       <div class="row"><button type="button" class="btn light" data-act="denyOverride" data-id="${s.id}">Deny</button><button class="btn dark">Approve</button></div>`,
       async fd => { await rpc("review_override", { p_slip: s.id, p_approve: true, p_note: (fd.get("note") || "").trim() }); await after("Override approved."); });
@@ -201,7 +201,7 @@ Object.assign(A, {
     const s = getSlip(d.id), inp = $("#labelCount");
     const n = inp ? parseInt(inp.value, 10) : s.box_count;
     if (!(n >= 1 && n <= 99)) return mErr($("#modal form"), "Enter how many labels (1 to 99).");
-    // Changing the number of labels changes the box count, so the Load tab expects that many boxes.
+    // Changing the number of labels changes the box count, so the Load tab expects that many labels.
     if (n !== s.box_count) {
       try { await rpc("set_box_count", { p_slip: s.id, p_count: n }); await loadAll(); refresh(); }
       catch (e) { return mErr($("#modal form"), friendly(e)); }
@@ -214,8 +214,8 @@ Object.assign(A, {
 function printChoice(id, justApproved) {
   const s = getSlip(id);
   modal(`<h3>${justApproved ? "Approved. Print now" : "Print"} ${esc(s.slip_no)}</h3>${slipHead(s)}
-    <p class="meta">${justApproved ? "Truck: " + esc(s.truck_name || "") + ". " : ""}Box labels go to the 4&times;6 label printer. The pack slip goes to a regular printer for Samsara routing.</p>
-    ${s.status === "approved" ? `<label>Number of boxes (one label each: 1 of ${s.box_count}, 2 of ${s.box_count}...)<input id="labelCount" type="number" inputmode="numeric" min="1" max="99" value="${s.box_count}"></label>` : ""}
+    <p class="meta">${justApproved ? "Truck: " + esc(s.truck_name || "") + ". " : ""}Labels go to the 4&times;6 label printer. The pack slip goes to a regular printer for Samsara routing.</p>
+    ${s.status === "approved" ? `<label>Number of labels (1 of ${s.box_count}, 2 of ${s.box_count}...)<input id="labelCount" type="number" inputmode="numeric" min="1" max="99" value="${s.box_count}"></label>` : ""}
     <button type="button" class="btn dark block" style="margin-top:14px" data-act="printLabels" data-id="${s.id}" id="printLabelsBtn"></button>
     <div class="err"></div>
     <button type="button" class="btn light block" style="margin-top:10px" data-act="printSlip" data-id="${s.id}">Print pack slip</button>
@@ -223,8 +223,8 @@ function printChoice(id, justApproved) {
   // The button shows how many labels will print. Each one is "n of total".
   const cp = $("#labelCount"), btn = $("#printLabelsBtn");
   const lbl = () => { const n = cp ? parseInt(cp.value, 10) || 0 : s.box_count;
-    btn.textContent = `Print ${n} box label${n === 1 ? "" : "s"}`;
-    if (cp) cp.previousSibling.textContent = `Number of boxes (one label each: 1 of ${n || "?"}, 2 of ${n || "?"}...)`; };
+    btn.textContent = `Print ${n} label${n === 1 ? "" : "s"}`;
+    if (cp) cp.previousSibling.textContent = `Number of labels (1 of ${n || "?"}, 2 of ${n || "?"}...)`; };
   if (cp) cp.oninput = lbl; lbl();
 }
 
@@ -279,10 +279,10 @@ function renderLoad() {
   if (isDesk()) return renderLoadBoard();
   const v = $("#v-load"); v.classList.remove("board");
   if (!$("#loadCam", v)) {
-    v.innerHTML = `<h2 class="first">Load</h2><p class="sub">Scan each box label as it goes on the truck. A slip is Loaded when every box is scanned.</p>
-      <label style="margin-top:0">Truck you are loading (optional, catches wrong-truck boxes)<select id="loadTruck"></select></label>
+    v.innerHTML = `<h2 class="first">Load</h2><p class="sub">Scan each label as it goes on the truck. A slip is Loaded when every label is scanned.</p>
+      <label style="margin-top:0">Truck you are loading (optional, catches labels for the wrong truck)<select id="loadTruck"></select></label>
       <div class="cam" id="loadCam"><video id="loadVideo" playsinline muted></video><div class="frame"><i></i><i></i><i></i><i></i></div>
-        <div class="camInner"><svg viewBox="0 0 24 24" class="big"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg><p id="loadCamMsg">Point the camera at a box label</p><button class="btn dark" data-act="loadCamStart">Start camera</button></div>
+        <div class="camInner"><svg viewBox="0 0 24 24" class="big"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg><p id="loadCamMsg">Point the camera at a label</p><button class="btn dark" data-act="loadCamStart">Start camera</button></div>
         <button class="stop" data-act="loadCamStop">Stop</button></div>
       <form id="loadForm" class="find"><input id="loadCode" placeholder="Or type the label code, like PS-000123-2" autocomplete="off" autocapitalize="characters"><button class="btn light">Scan</button></form>
       <div id="loadResult"></div><h2>Ready to load</h2><p class="sub">Approved slips at ${esc(curName())}.</p><div id="loadReady" class="slipgrid"></div>`;
@@ -294,8 +294,8 @@ function renderLoad() {
   if (sel.innerHTML !== opts) { sel.innerHTML = opts; sel.value = loadTruck; }
   const r = loadLast;
   $("#loadResult").innerHTML = !r ? "" : r.ok
-    ? `<div class="card scanres ${r.r.already ? "dup" : "good"}"><h3>${r.r.complete ? "Slip loaded" : r.r.already ? "Already scanned" : "Box scanned"}</h3>
-        <div class="big">${esc(r.r.slip_no)} &middot; box ${r.r.box} of ${r.r.total}</div><div class="meta">${esc(r.r.job)}${r.r.truck ? " &middot; " + esc(r.r.truck) : ""} &middot; ${r.r.scanned} of ${r.r.total} boxes scanned</div></div>`
+    ? `<div class="card scanres ${r.r.already ? "dup" : "good"}"><h3>${r.r.complete ? "Slip loaded" : r.r.already ? "Already scanned" : "Label scanned"}</h3>
+        <div class="big">${esc(r.r.slip_no)} &middot; label ${r.r.box} of ${r.r.total}</div><div class="meta">${esc(r.r.job)}${r.r.truck ? " &middot; " + esc(r.r.truck) : ""} &middot; ${r.r.scanned} of ${r.r.total} labels scanned</div></div>`
     : `<div class="card scanres bad"><h3>Problem</h3><div class="meta" style="color:var(--ink);font-size:16px">${esc(r.msg)}</div><div class="meta">${esc(r.code || "")}</div></div>`;
   const ready = S.slips.filter(s => s.status === "approved");
   $("#loadReady").innerHTML = ready.length ? ready.map(s => {
@@ -524,7 +524,7 @@ function attention(s) {
   if (s.status === "rejected") out.push("Rejected: " + reasonLine(s));
   if (s.status === "cancel_requested") out.push("Cancel waiting for sign-off");
   if (s.status === "loaded" && s.override_state === "pending") out.push("Incomplete load waiting for Admin");
-  if (s.status === "approved" && n > 0 && n < s.box_count) out.push(`Incomplete: ${n} of ${s.box_count} boxes scanned`);
+  if (s.status === "approved" && n > 0 && n < s.box_count) out.push(`Incomplete: ${n} of ${s.box_count} labels scanned`);
   if (s.status === "approved" && new Date(s.needed_by) < new Date()) out.push("Past its needed-by time");
   if (w && w.level >= 1) out.push(waitText(w));
   return out;
@@ -538,12 +538,12 @@ function renderLoadBoard() {
   const row = (s, extra) => `<tr><td><b>${esc(s.slip_no)}</b></td><td>${esc(s.job)}</td><td>${esc(s.foreman || "")}<div class="meta">${esc(s.address || "")}</div></td><td>${esc(s.truck_name || "")}</td><td>${when(s.needed_by)}</td><td>${extra}</td><td style="text-align:right"><button class="btn light sm" data-act="slipLog" data-id="${s.id}">Activity</button></td></tr>`;
   const prog = s => { const n = boxesOf(s); return `<div class="bar" style="width:110px;display:inline-block;vertical-align:middle;margin:0 8px 0 0"><i style="width:${Math.round(100 * n / s.box_count)}%"></i></div>${n} of ${s.box_count}`; };
   const table = (head, rows, empty) => rows.length ? `<div class="card" style="padding:4px 16px"><table class="lt"><tr>${head.map(h => `<th>${h}</th>`).join("")}<th></th></tr>${rows.join("")}</table></div>` : `<div class="empty">${empty}</div>`;
-  v.innerHTML = `<h2 class="first">Load</h2><p class="sub">${esc(curName())} &middot; Boxes are scanned on the mobile app. This is the log of what is waiting and what has gone out.</p>
+  v.innerHTML = `<h2 class="first">Load</h2><p class="sub">${esc(curName())} &middot; Labels are scanned on the mobile app. This is the log of what is waiting and what has gone out.</p>
     <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi ${flagged.length ? "out" : ""}"><b>${flagged.length}</b><small>Needs attention</small></div><div class="kpi"><b>${ready.length}</b><small>Ready to load</small></div><div class="kpi good"><b>${S.slips.filter(s => s.status === "loaded" && new Date(s.loaded_at) >= new Date(new Date().setHours(0, 0, 0, 0))).length}</b><small>Loaded today</small></div></div>
     <h2 class="dh">Needs attention</h2>
     ${flagged.length ? `<div class="slipgrid">${flagged.map(s => slipCard(s, attention(s).filter(x => /^Past its|^Incomplete:/.test(x)))).join("")}</div>` : '<div class="empty">Nothing needs attention.</div>'}
     <h2 class="dh">Ready to load</h2>
-    ${table(["Slip", "Job", "Foreman / site", "Truck", "Needed by", "Boxes"], ready.map(s => row(s, prog(s))), "Nothing is waiting to be loaded.")}
+    ${table(["Slip", "Job", "Foreman / site", "Truck", "Needed by", "Labels"], ready.map(s => row(s, prog(s))), "Nothing is waiting to be loaded.")}
     <h2 class="dh">Recently loaded</h2>
     ${table(["Slip", "Job", "Foreman / site", "Truck", "Needed by", "Loaded"], done.map(s => row(s, `${when(s.loaded_at)}${s.override_state ? ` <span class="badge ${s.override_state === "approved" ? "good" : "bad"}">Incomplete ${s.override_state}</span>` : ""}`)), "Nothing has been loaded yet.")}`;
 }
